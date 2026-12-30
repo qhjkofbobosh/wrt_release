@@ -41,7 +41,11 @@ install_pbr_cmcc
 install_chinese_default_settings
 fix_set_irq_affinity
 install_ecm_flush_hotplug
+install_wifi_early_defaults
 check_install uci-defaults/991_custom_settings package/base-files/files/etc/uci-defaults/991_custom_settings 544
+check_install uci-defaults/993_disable_ttyd package/base-files/files/etc/uci-defaults/993_disable_ttyd 544
+check_install uci-defaults/992_set-wifi-uci.sh package/base-files/files/usr/libexec/992_set-wifi-uci.sh 755
+check_install hotplug.d/ieee80211/20-wifi-defaults target/linux/qualcommax/base-files/etc/hotplug.d/ieee80211/20-wifi-defaults 755
 check_install uci-defaults/992_set-wifi-uci.sh package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh 544
 check_install uci-defaults/99-default-settings-chinese package/emortal/default-settings/files/99-default-settings-chinese 755
 check_install init.d/set-irq-affinity target/linux/qualcommax/base-files/etc/init.d/set-irq-affinity 755
@@ -129,7 +133,7 @@ cp "$NON_OWRT_DIR/package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc
     fix_default_set
 )
 cmp "$WORK/mac80211.non-owrt.orig" "$NON_OWRT_DIR/package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
-[[ ! -e "$NON_OWRT_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh" ]]
+[[ -x "$NON_OWRT_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh" ]]
 cmp "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$NON_OWRT_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh"
 echo "PASS: non-owrt branch leaves mac80211.uc untouched and uses uci-defaults"
 
@@ -146,7 +150,7 @@ cp "$NON_IMM_NSS_DIR/package/network/config/wifi-scripts/files/lib/wifi/mac80211
     fix_default_set
 )
 cmp "$WORK/mac80211.immortalwrt.orig" "$NON_IMM_NSS_DIR/package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
-[[ ! -e "$NON_IMM_NSS_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh" ]]
+[[ -x "$NON_IMM_NSS_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh" ]]
 cmp "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$NON_IMM_NSS_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh"
 echo "PASS: non-imm-nss ImmortalWrt source preserves mac80211.uc and regular uci-defaults installation"
 
@@ -163,7 +167,7 @@ cp "$NON_VIKINGYFY_OWRT_DIR/package/network/config/wifi-scripts/files/lib/wifi/m
     fix_default_set
 )
 cmp "$WORK/mac80211.other-source.orig" "$NON_VIKINGYFY_OWRT_DIR/package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
-[[ ! -e "$NON_VIKINGYFY_OWRT_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh" ]]
+[[ -x "$NON_VIKINGYFY_OWRT_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh" ]]
 cmp "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$NON_VIKINGYFY_OWRT_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh"
 echo "PASS: non-VIKINGYFY owrt source preserves mac80211.uc and ordinary uci-defaults"
 

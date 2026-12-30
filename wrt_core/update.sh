@@ -91,6 +91,7 @@ stage_pre_install_source_fixes() {
     set_custom_task
     fix_set_irq_affinity
     install_ecm_flush_hotplug
+    install_wifi_early_defaults
     apply_passwall_fixes
     update_nss_pbuf_performance
     set_build_signature

@@ -1,0 +1,14 @@
+#!/bin/sh
+# ttyd 在默认配置里以空口令监听 lan 侧 7681 端口，等同于局域网内任何人都能
+# 拿到 root shell。这里只做一件事：首启默认关闭 ttyd，需要时在 LuCI 的
+# 「系统 → 终端」里填好用户名/密码再手动启用。
+# 只是改一个开关，随时可以在 LuCI 里改回来。
+
+current=$(uci -q get "ttyd.@ttyd[0].enable") || exit 0
+[ "$current" = "0" ] && exit 0
+
+uci -q set "ttyd.@ttyd[0].enable=0" || exit 0
+uci -q commit ttyd || exit 0
+
+logger -t ttyd-hardening "ttyd disabled by default (was enable=$current)"
+exit 0

@@ -1,0 +1,49 @@
+#!/bin/sh
+# 首启无线固化（hotplug.d/ieee80211 第二顺位，紧跟上游 10-wifi-detect）。
+#
+# 背景：wifi-scripts 的 10-wifi-detect 在 kmodloader 阶段（ath11k 刚注册 phy）执行
+# `/sbin/wifi config`，此时 /etc/uci-defaults/992_set-wifi-uci.sh 往往还没被
+# uci_apply_defaults 跑到，于是 mac80211.uc 生成的 default_radioN 还是模板值
+# `ssid=LibWrt` + `encryption=none`，首启就是一整套开放热点，只有第二次重启
+# 才被 992 改成加密网络。本脚本在这个窗口里立刻补一次。
+#
+# 安全性：仅当 section 仍是 mac80211.uc 的原始模板（ssid=LibWrt 且 encryption
+# 为空或 none）时才动手，用户自己改过的 SSID/加密方式不会被覆盖；没有待处理
+# 的 radio 时直接退出，不影响后续开机。
+
+[ "${ACTION}" = "add" ] || exit 0
+[ -f /etc/board.json ] || exit 0
+
+helper=/usr/libexec/992_set-wifi-uci.sh
+[ -x "$helper" ] || exit 0
+
+pending=""
+for radio in 0 1 2 3; do
+	[ "$(uci -q get "wireless.radio${radio}.type")" = "mac80211" ] || continue
+	[ "$(uci -q get "wireless.default_radio${radio}.device")" = "radio${radio}" ] || continue
+	[ "$(uci -q get "wireless.default_radio${radio}.ssid")" = "LibWrt" ] || continue
+	encryption="$(uci -q get "wireless.default_radio${radio}.encryption")"
+	if [ -n "$encryption" ] && [ "$encryption" != "none" ]; then
+		continue
+	fi
+	pending="$pending radio${radio}"
+done
+
+[ -n "$pending" ] || exit 0
+
+# shellcheck disable=SC2086
+"$helper" --hotplug $pending || exit 0
+
+applied=""
+for radio in $pending; do
+	encryption="$(uci -q get "wireless.default_${radio}.encryption")"
+	if [ -n "$encryption" ] && [ "$encryption" != "none" ]; then
+		applied="$applied $radio"
+	fi
+done
+
+[ -n "$applied" ] || exit 0
+
+logger -t wifi-defaults "first boot: encrypted Wi-Fi defaults applied to$applied"
+( sleep 1; /sbin/wifi reload >/dev/null 2>&1 || /sbin/wifi up >/dev/null 2>&1 ) &
+exit 0

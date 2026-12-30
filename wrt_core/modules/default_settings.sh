@@ -8,6 +8,7 @@ fix_default_set() {
     fi
 
     install -Dm544 "$BASE_PATH/files/uci-defaults/991_custom_settings" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/991_custom_settings"
+    install -Dm544 "$BASE_PATH/files/uci-defaults/993_disable_ttyd" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/993_disable_ttyd"
     local wifi_defaults_path="$BUILD_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh"
     if is_vikingyfy_owrt_build; then
         local wifi_detect_path="$BUILD_DIR/package/network/config/wifi-scripts/files/etc/hotplug.d/ieee80211/10-wifi-detect"
@@ -68,6 +69,9 @@ fix_default_set() {
         rm -f "$wifi_defaults_path"
     else
         install -Dm544 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$wifi_defaults_path"
+        # 同时装一份到 /usr/libexec，供 hotplug.d/ieee80211/20-wifi-defaults 在
+        # 首启竞态窗口（wifi config 早于 uci-defaults）里补套默认值。
+        install -Dm755 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$BUILD_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh"
     fi
 
     if [ -f "$BUILD_DIR/package/emortal/autocore/files/tempinfo" ]; then

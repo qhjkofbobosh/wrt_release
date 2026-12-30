@@ -253,6 +253,14 @@ install_ecm_flush_hotplug() {
     fi
 }
 
+install_wifi_early_defaults() {
+    # 首启竞态兜底：紧跟上游 10-wifi-detect，把模板里的开放热点立刻换成加密配置。
+    local target_dir="$BUILD_DIR/target/linux/qualcommax/base-files/etc/hotplug.d/ieee80211"
+    if [ -d "$BUILD_DIR/target/linux/qualcommax" ]; then
+        install -Dm755 "$BASE_PATH/files/hotplug.d/ieee80211/20-wifi-defaults" "$target_dir/20-wifi-defaults"
+    fi
+}
+
 fix_openssl_ktls() {
     local config_in="$BUILD_DIR/package/libs/openssl/Config.in"
     if [ -f "$config_in" ] && grep -qE '^[[:space:]]*select PACKAGE_kmod-tls[[:space:]]*$' "$config_in"; then
