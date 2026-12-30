@@ -1,11 +1,11 @@
 --- a/root/usr/libexec/rpcd/netwiz
 +++ b/root/usr/libexec/rpcd/netwiz
-@@ -53,3 +53,3 @@
+@@ -53,11 +53,10 @@
      # 定义需要唤醒的插件池 (按业务逻辑分类，方便以后随时添加)
 -    local proxy_apps="openclash passwall shadowsocksr bypass vssr homeproxy mihomo"
 +    # 代理服务由插件自行管理。
      local dns_apps="adguardhome smartdns mosdns"
-@@ -57,5 +57,4 @@
+     local vpn_apps="tailscale zerotier ipsec"
      local route_apps="mwan3 sqm ddns miniupnpd socat"
 -
 -    # 唤醒: 代理网关、DNS处理、异地组网、路由流控
@@ -13,9 +13,13 @@
 +    # 唤醒: DNS处理、异地组网、路由流控
 +    for app in $dns_apps $vpn_apps $route_apps; do
          if [ -f "/etc/init.d/$app" ] && /etc/init.d/$app enabled 2>/dev/null; then
+             # 中继正在运行，强行跳过 mwan3，防止它阻断网络
+             if [ "$app" = "mwan3" ] && uci -q get network.wwan >/dev/null; then
 --- a/root/usr/libexec/rpcd/netwiz_dev
 +++ b/root/usr/libexec/rpcd/netwiz_dev
-@@ -7,18 +7,2 @@
+@@ -23,22 +23,6 @@
+ # --- 高级应用唤醒函數 ---
+ wakeup_apps() {
 -    local proxy_apps="openclash passwall shadowsocksr bypass vssr homeproxy mihomo"
 -    local dns_apps="adguardhome smartdns mosdns"
 -
@@ -36,3 +40,5 @@
 -    done
 +    # DNS 配置由对应服务或 dnsmasq 重载处理。
 +    :
+ }
+ # ------------------------------

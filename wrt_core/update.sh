@@ -89,22 +89,22 @@ stage_pre_install_source_fixes() {
     change_cpuusage
     add_ax6600_led
     set_custom_task
+    fix_set_irq_affinity
+    install_ecm_flush_hotplug
     apply_passwall_fixes
     update_nss_pbuf_performance
     set_build_signature
     update_nss_diag
+    fix_qca_nss_ecm_fw4_include
     update_menu_location
     fix_compile_coremark
     update_dnsmasq_conf
     add_backup_info_to_sysupgrade
-    update_mosdns_deconfig
     disable_netwiz_proxy_wakeup
+    install_netwiz_safety
     fix_netwiz_permissions
-    update_oaf_deconfig
     add_quickfile
-    update_lucky
     fix_rust_compile_error
-    update_smartdns
     update_mwan3_fw4
     update_pbr
     update_diskman
@@ -115,10 +115,10 @@ stage_pre_install_source_fixes() {
     update_nginx_ubus_module
     check_default_settings
     install_opkg_distfeeds
+    install_chinese_default_settings
     remove_attendedsysupgrade
     fix_kconfig_recursive_dependency
     fix_nf_conntrack_bridge_package_split
-    fix_cups_libcups_avahi_depends
 }
 
 stage_feeds_install() {

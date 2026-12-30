@@ -83,6 +83,8 @@ install_opkg_distfeeds() {
 
     if [ -d "$emortal_def_dir" ] && [ ! -f "$distfeeds_conf" ]; then
         cat <<'EOF' >"$distfeeds_conf"
+# CONFIG_USE_APK=n 时使用 opkg/ipk，25.12+ 官方源仅提供 apk（packages.adb），
+# 因此默认 distfeeds 保持在最后一个提供 Packages.gz 的 24.10-SNAPSHOT。
 src/gz openwrt_base https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/base/
 src/gz openwrt_luci https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/luci/
 src/gz openwrt_packages https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/packages/
@@ -97,5 +99,16 @@ EOF
         sed -i "/exit 0/i\\
 [ -f \'/etc/99-distfeeds.conf\' ] && mv \'/etc/99-distfeeds.conf\' \'/etc/opkg/distfeeds.conf\'\n\
 sed -ri \'/check_signature/s@^[^#]@#&@\' /etc/opkg.conf\n" $emortal_def_dir/files/99-default-settings
+    fi
+}
+
+install_chinese_default_settings() {
+    local emortal_def_dir="$BUILD_DIR/package/emortal/default-settings"
+    local script_path="$emortal_def_dir/files/99-default-settings-chinese"
+
+    # 本固件使用 opkg（CONFIG_USE_APK=n），移除上游脚本中写入 apk_mirror 与修改
+    # /etc/apk/repositories.d/distfeeds.list 的死代码，只保留时区与 NTP 设置。
+    if [ -d "$emortal_def_dir/files" ]; then
+        install -Dm755 "$BASE_PATH/files/uci-defaults/99-default-settings-chinese" "$script_path"
     fi
 }

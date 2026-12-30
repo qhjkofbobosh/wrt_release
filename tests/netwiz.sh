@@ -10,7 +10,12 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 echo "NetWiz wakeup fixture: $BUILD_DIR"
 rpcd="$(get_custom_feed_worktree_dir)/luci-app-netwiz/root/usr/libexec/rpcd"
 mkdir -p "$rpcd" "$BUILD_DIR/init.d"
-cp "$ROOT/tests/fixtures/"{netwiz,netwiz_dev} "$rpcd/"
+# Stage excerpts at upstream line offsets and restore blank-line whitespace so
+# the patch is validated against the deployed layout, not just excerpt numbering.
+awk 'NR==5 { for (i=0; i<44; i++) print "" } { print }' \
+    "$ROOT/tests/fixtures/netwiz" >"$rpcd/netwiz"
+awk 'NR==5 { for (i=0; i<18; i++) print "" } NR==9 { print "    "; next } { print }' \
+    "$ROOT/tests/fixtures/netwiz_dev" >"$rpcd/netwiz_dev"
 disable_netwiz_proxy_wakeup
 
 # Every installed service reports enabled. Record probes as well as restarts.

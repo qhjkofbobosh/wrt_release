@@ -29,8 +29,8 @@ chmod +x "$STUB_BIN/jsonfilter"
 WIFI_HELPER="${WIFI_HELPER:-$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh}"
 BOARD_FILE="$WORK/board_name"
 BOARD_JSON="$WORK/board.json"
-printf 'jdcloud,re-ss-01\n' >"$BOARD_FILE"
-printf '{"model":{"id":"jdcloud,re-ss-01"}}\n' >"$BOARD_JSON"
+printf 'redmi,ax6\n' >"$BOARD_FILE"
+printf '{"model":{"id":"redmi,ax6"}}\n' >"$BOARD_JSON"
 
 export FAKE_UCI_STATE="$WORK/uci-state.json"
 export FAKE_UCI_LOG="$WORK/uci-events.log"
@@ -45,7 +45,7 @@ state = {
         "wireless.radio0.auto_htmode": "HE80",
         "wireless.radio0.channels": "36 40 44 48",
         "wireless.default_radio0.device": "radio0",
-        "wireless.default_radio0.ssid": "ImmortalWrt-OtherVendor-5.2G",
+        "wireless.default_radio0.ssid": "Redmi_AX6_5G",
         "wireless.default_radio0.encryption": "psk2+ccmp",
         "wireless.default_radio0.key": "12345678",
         "wireless.radio1.type": "mac80211",
@@ -71,8 +71,9 @@ with open(sys.argv[2], "r", encoding="utf-8") as fh:
     events = [line.strip() for line in fh if line.strip()]
 assert c["wireless.radio0.channel"] == "149", c
 assert c["wireless.radio0.htmode"] == "HE80", c
-assert c["wireless.radio0.txpower"] == "20", c
-assert c["wireless.default_radio0.ssid"] == "JDC_AX1800PRO_5G", c
+assert c["wireless.radio0.txpower"] == "22", c
+assert c["wireless.radio0.country"] == "US", c
+assert c["wireless.default_radio0.ssid"] == "Redmi_AX6_5G", c
 assert "wireless.radio0.auto_htmode" not in c, c
 assert "wireless.radio0.channels" not in c, c
 assert c["wireless.default_radio1.ssid"] == "UserCustom24G", c
@@ -88,6 +89,7 @@ state["committed"]["wireless.default_radio0.ssid"] = "MyHome5G"
 state["committed"]["wireless.default_radio0.key"] = "customkey99"
 state["committed"]["wireless.radio1.auto_htmode"] = "HE20"
 state["committed"]["wireless.radio1.channels"] = "1 6 11"
+state["committed"]["wireless.radio1.country"] = "CN"
 with open(sys.argv[1], "w", encoding="utf-8") as fh:
     json.dump(state, fh)
 PYEOF
@@ -103,7 +105,8 @@ with open(sys.argv[2], "r", encoding="utf-8") as fh:
 assert c["wireless.default_radio0.ssid"] == "MyHome5G", c
 assert c["wireless.default_radio0.key"] == "customkey99", c
 assert c["wireless.radio1.channel"] == "1", c
-assert c["wireless.default_radio1.ssid"] == "JDC_AX1800PRO", c
+assert c["wireless.radio1.country"] == "CN", c
+assert c["wireless.default_radio1.ssid"] == "Redmi_AX6", c
 assert "wireless.radio1.auto_htmode" not in c, c
 assert "wireless.radio1.channels" not in c, c
 assert events == ["commit:wireless"], events
@@ -136,7 +139,7 @@ state = {
     "committed": {
         "wireless.radio0.type": "mac80211",
         "wireless.default_radio0.device": "radio0",
-        "wireless.default_radio0.ssid": "OWRT-Fallback-5.2G",
+        "wireless.default_radio0.ssid": "OWRT",
         "wireless.default_radio0.encryption": "psk2+ccmp",
         "wireless.default_radio0.key": "12345678",
     },
@@ -152,7 +155,7 @@ python3 - "$FAKE_UCI_STATE" <<'PYEOF'
 import json, sys
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
     c = json.load(fh)["committed"]
-assert c["wireless.default_radio0.ssid"] == "JDC_AX1800PRO_5G", c
+assert c["wireless.default_radio0.ssid"] == "Redmi_AX6_5G", c
 PYEOF
 
 python3 - "$FAKE_UCI_STATE" <<'PYEOF'
@@ -193,7 +196,7 @@ with open(sys.argv[2], "r", encoding="utf-8") as fh:
     events = [line.strip() for line in fh if line.strip()]
 assert c["wireless.default_radio0.ssid"] == "UserKeep5G", c
 assert c["wireless.default_radio0.key"] == "custompass", c
-assert c["wireless.default_radio1.ssid"] == "JDC_AX1800PRO", c
+assert c["wireless.default_radio1.ssid"] == "Redmi_AX6", c
 assert c["wireless.radio1.auto_htmode"] == "HE20", c
 assert c["wireless.radio1.channels"] == "1 6 11", c
 assert events == ["commit:wireless", "network:restart"], events

@@ -1,0 +1,34 @@
+#!/bin/sh
+
+# convert old ecm config to new format
+uci -q show ecm.general || {
+  echo "Converting 'ECM' config to new format."
+  sed -i "s/config.*general.*/config ecm 'general'/g" /etc/config/ecm
+}
+
+if grep -q "fw3" /etc/init.d/firewall 2>/dev/null; then
+  uci -q batch << EOF
+      delete firewall.qcanssecm
+      set firewall.qcanssecm=include
+      set firewall.qcanssecm.type=script
+      set firewall.qcanssecm.path=/etc/firewall.d/qca-nss-ecm
+      set firewall.qcanssecm.family=any
+      set firewall.qcanssecm.reload=1
+      commit firewall
+EOF
+else
+  # fw4 (nftables): let fw4 render the jump into forward_wan. A script include
+  # only patches the live table after fw4 loaded it, so the jump lands behind
+  # the zone verdict chain and is never reached.
+  uci -q batch << EOF
+      delete firewall.qcanssecm
+      set firewall.qcanssecm=include
+      set firewall.qcanssecm.type=nftables
+      set firewall.qcanssecm.path=/etc/firewall.d/qca-nss-ecm.nft
+      set firewall.qcanssecm.position=chain-append
+      set firewall.qcanssecm.chain=forward_wan
+      commit firewall
+EOF
+fi
+
+exit 0

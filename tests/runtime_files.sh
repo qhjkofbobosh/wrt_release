@@ -13,6 +13,8 @@ THEME_SET=vantage
 source "${COMMON_MODULE_PATH:-$BASE_PATH/modules/lib/common.sh}"
 source "$BASE_PATH/modules/default_settings.sh"
 source "$BASE_PATH/modules/target_fixes.sh"
+source "${FEED_FIXES_MODULE:-$BASE_PATH/modules/feed_fixes.sh}"
+source "$BASE_PATH/modules/custom_feed.sh"
 source "${SERVICE_FIXES_MODULE:-$BASE_PATH/modules/service_fixes.sh}"
 validate_runtime_files
 
@@ -25,6 +27,10 @@ mkdir -p "$BUILD_DIR/target/linux/qualcommax" "$BUILD_DIR/target/linux/mediatek"
 mkdir -p "$BUILD_DIR/package/kernel/mac80211/files"
 mkdir -p "$BUILD_DIR/package/feeds/packages/pbr"
 mkdir -p "$BUILD_DIR/package/emortal/autocore/files"
+mkdir -p "$BUILD_DIR/package/emortal/default-settings/files"
+mkdir -p "$BUILD_DIR/target/linux/qualcommax/base-files/etc/init.d"
+printf '#!/bin/sh\n' >"$BUILD_DIR/package/emortal/default-settings/files/99-default-settings-chinese"
+printf '#!/bin/sh /etc/rc.common\n' >"$BUILD_DIR/target/linux/qualcommax/base-files/etc/init.d/set-irq-affinity"
 touch "$BUILD_DIR/package/kernel/mac80211/files/nss_diag.sh"
 touch "$BUILD_DIR/package/emortal/autocore/files/tempinfo"
 chmod 600 "$BUILD_DIR/package/emortal/autocore/files/tempinfo"
@@ -32,15 +38,22 @@ fix_default_set
 change_cpuusage
 update_nss_diag
 install_pbr_cmcc
+install_chinese_default_settings
+fix_set_irq_affinity
+install_ecm_flush_hotplug
 check_install uci-defaults/991_custom_settings package/base-files/files/etc/uci-defaults/991_custom_settings 544
 check_install uci-defaults/992_set-wifi-uci.sh package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh 544
+check_install uci-defaults/99-default-settings-chinese package/emortal/default-settings/files/99-default-settings-chinese 755
+check_install init.d/set-irq-affinity target/linux/qualcommax/base-files/etc/init.d/set-irq-affinity 755
+check_install hotplug.d/iface/30-ecm-flush target/linux/qualcommax/base-files/etc/hotplug.d/iface/30-ecm-flush 755
 check_install sbin/cpuusage target/linux/qualcommax/base-files/sbin/cpuusage 755
 check_install sbin/hnatusage target/linux/mediatek/filogic/base-files/sbin/cpuusage 755
 check_install sbin/nss_diag.sh package/kernel/mac80211/files/nss_diag.sh 755
 check_install pbr/pbr.user.cmcc package/feeds/packages/pbr/files/usr/share/pbr/pbr.user.cmcc 644
 check_install pbr/pbr.user.cmcc6 package/feeds/packages/pbr/files/usr/share/pbr/pbr.user.cmcc6 644
 check_install misc/tempinfo package/emortal/autocore/files/tempinfo 600
-echo "PASS: eight runtime files retain their installed content and modes"
+! grep -qE 'apk_mirror|/etc/apk|opkg_mirror' "$BASE_PATH/files/uci-defaults/99-default-settings-chinese"
+echo "PASS: eleven runtime files retain their installed content and modes"
 
 PBR124_DIR="$WORK/build-pbr-124"
 mkdir -p "$PBR124_DIR/package/feeds/packages/pbr/files/etc/config"

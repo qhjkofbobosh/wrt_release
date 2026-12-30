@@ -1,14 +1,36 @@
 #!/bin/sh
 
-# 检查当前nf_conntrack_max值是否小于65536，若更小则修改
-current_value=$(sysctl -n net.netfilter.nf_conntrack_max)
-if [ "$current_value" -lt 65535 ]; then
-    # 从sysctl.conf删除旧的nf_conntrack_max配置以避免重复
-    sed -i '/nf_conntrack_max/d' /etc/sysctl.conf
-    # 写入新配置，设置最大连接数为65535
-    echo "net.netfilter.nf_conntrack_max = 65535" >>/etc/sysctl.conf
-    # 应用配置并立即生效
-    sysctl -p
+# 幂等写入 conntrack 参数，不能依赖执行瞬间的 sysctl -n 返回值：
+# uci-defaults 运行时 nf_conntrack 可能尚未加载，读取会失败并导致整段配置被跳过。
+# 默认 ESTABLISHED 超时为 5 天，配合过低的 nf_conntrack_max 会在运行数天后
+# 被长连接/P2P 占满，使 LAN 侧设备无法新建外网连接。
+touch /etc/sysctl.conf
+sed -i \
+    -e '/^net\.netfilter\.nf_conntrack_max[[:space:]]*=/d' \
+    -e '/^net\.netfilter\.nf_conntrack_tcp_timeout_/d' \
+    -e '/^net\.netfilter\.nf_conntrack_udp_timeout/d' \
+    -e '/^net\.netfilter\.nf_conntrack_icmp_timeout[[:space:]]*=/d' \
+    /etc/sysctl.conf
+cat >>/etc/sysctl.conf <<'EOF'
+net.netfilter.nf_conntrack_max = 262144
+net.netfilter.nf_conntrack_tcp_timeout_established = 43200
+net.netfilter.nf_conntrack_tcp_timeout_close_wait = 60
+net.netfilter.nf_conntrack_tcp_timeout_fin_wait = 120
+net.netfilter.nf_conntrack_tcp_timeout_time_wait = 120
+net.netfilter.nf_conntrack_udp_timeout = 30
+net.netfilter.nf_conntrack_udp_timeout_stream = 180
+net.netfilter.nf_conntrack_icmp_timeout = 30
+EOF
+
+# nf_conntrack 以模块编译时使用；内置内核会忽略该文件。
+mkdir -p /etc/modprobe.d
+cat >/etc/modprobe.d/nf_conntrack.conf <<'EOF'
+options nf_conntrack hashsize=65536
+EOF
+
+# 已加载时立即生效；启动后期由 S99custom_task 校验并显式应用。
+if [ -d /proc/sys/net/netfilter ]; then
+    sysctl -p /etc/sysctl.conf >/dev/null 2>&1 || true
 fi
 
 # 解除dropbear访问限制

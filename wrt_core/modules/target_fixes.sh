@@ -171,9 +171,7 @@ add_backup_info_to_sysupgrade() {
 
     if [ -f "$conf_path" ]; then
         cat >"$conf_path" <<'EOF'
-/etc/AdGuardHome.yaml
-/etc/easytier
-/etc/lucky/
+/etc/config/passwall
 EOF
     fi
 }
@@ -185,24 +183,74 @@ set_custom_task() {
 START=99
 
 boot() {
+    # 移除旧版强制丢缓存定时任务：drop_caches 不回收 nf_conntrack 表项，
+    # 反而会清理页缓存并引发闪存/内存抖动，影响长期运行稳定性。
     sed -i '/drop_caches/d' /etc/crontabs/root
-    echo "15 3 * * * sync && echo 3 > /proc/sys/vm/drop_caches" >>/etc/crontabs/root
 
     sed -i '/wireguard_watchdog/d' /etc/crontabs/root
 
-    local wg_ifname=$(wg show | awk '/interface/ {print $2}')
-
-    if [ -n "$wg_ifname" ]; then
+    # 不依赖 boot 阶段 wg show 的结果：wireguard_watchdog 会通过 ubus
+    # 查找当前活跃的 WireGuard 接口，无接口时直接退出。
+    if [ -x /usr/bin/wireguard_watchdog ]; then
         echo "*/15 * * * * /usr/bin/wireguard_watchdog" >>/etc/crontabs/root
         uci set system.@system[0].cronloglevel='9'
         uci commit system
-        /etc/init.d/cron restart
     fi
 
     crontab /etc/crontabs/root
+    [ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+
+    enforce_conntrack_settings || true
+}
+
+# /etc/init.d/sysctl 使用 sysctl -e -p 且启动较早，nf_conntrack 尚未加载时
+# 会静默忽略全部 net.netfilter 配置；qca-nss-ecm 也可能在启动时写入 32768。
+# 在服务基本就绪后显式加载模块、设置 hashsize 并逐项应用、校验最终值。
+enforce_conntrack_settings() {
+    modprobe nf_conntrack >/dev/null 2>&1 || true
+
+    if [ ! -r /proc/sys/net/netfilter/nf_conntrack_max ]; then
+        logger -t custom_task "nf_conntrack unavailable; conntrack sysctl settings not applied"
+        return 1
+    fi
+
+    if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
+        echo 65536 >/sys/module/nf_conntrack/parameters/hashsize 2>/dev/null
+    fi
+
+    awk -F= '/^net\.netfilter\./ {
+        gsub(/[[:space:]]/, "", $1);
+        gsub(/[[:space:]]/, "", $2);
+        if ($1 != "" && $2 != "") print $1 "=" $2
+    }' /etc/sysctl.conf 2>/dev/null | while IFS= read -r item; do
+        sysctl -w "$item" >/dev/null 2>&1 ||
+            logger -t custom_task "failed to apply conntrack sysctl: $item"
+    done
+
+    actual=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null)
+    if [ "$actual" != "262144" ]; then
+        logger -t custom_task "nf_conntrack_max=${actual:-unknown}, expected 262144"
+        return 1
+    fi
+    logger -t custom_task "conntrack settings applied: nf_conntrack_max=$actual"
+    return 0
 }
 EOF
     chmod +x "$sh_dir/custom_task"
+}
+
+fix_set_irq_affinity() {
+    local file="$BUILD_DIR/target/linux/qualcommax/base-files/etc/init.d/set-irq-affinity"
+    if [ -f "$file" ]; then
+        install -Dm755 "$BASE_PATH/files/init.d/set-irq-affinity" "$file"
+    fi
+}
+
+install_ecm_flush_hotplug() {
+    local target_dir="$BUILD_DIR/target/linux/qualcommax/base-files/etc/hotplug.d/iface"
+    if [ -d "$BUILD_DIR/target/linux/qualcommax" ]; then
+        install -Dm755 "$BASE_PATH/files/hotplug.d/iface/30-ecm-flush" "$target_dir/30-ecm-flush"
+    fi
 }
 
 fix_openssl_ktls() {

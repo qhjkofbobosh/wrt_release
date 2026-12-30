@@ -20,45 +20,6 @@ get_custom_feed_package_dir() {
     printf '%s\n' "$BUILD_DIR/package/feeds/$(get_custom_feed_name)"
 }
 
-remove_nested_airoha_npu_package() {
-    local package_dir="$1"
-    local nested_package_dir="$package_dir/luci-app-airoha-npu"
-
-    if [ -f "$package_dir/Makefile" ] && [ -f "$nested_package_dir/Makefile" ]; then
-        if ! rm -rf "$nested_package_dir"; then
-            return 1
-        fi
-        echo "已移除 luci-app-airoha-npu 的重复嵌套包目录：$nested_package_dir"
-    fi
-}
-
-fix_emmc_health_luci_js_deps() {
-    local package_dir="$1"
-    local makefile_path="$package_dir/Makefile"
-
-    if [ ! -f "$makefile_path" ]; then
-        echo "错误：luci-app-emmc-health Makefile 不存在：$makefile_path" >&2
-        return 1
-    fi
-
-    if grep -q "luci-js-deps" "$makefile_path"; then
-        sed -i '/^[[:space:]]*DEPENDS:=/ s/[[:space:]]*+luci-js-deps//g' "$makefile_path"
-        echo "已移除 luci-app-emmc-health 的 luci-js-deps 兼容性依赖。"
-    fi
-}
-
-fix_airoha_npu_luci_mk() {
-    local package_dir="$1"
-    local makefile_path
-
-    while IFS= read -r -d '' makefile_path; do
-        if grep -qE '^[[:space:]]*include[[:space:]]+\.\./\.\./luci\.mk[[:space:]]*$' "$makefile_path"; then
-            sed -i 's|^[[:space:]]*include[[:space:]]\+\.\./\.\./luci\.mk[[:space:]]*$|include $(TOPDIR)/feeds/luci/luci.mk|' "$makefile_path"
-            echo "已修复 luci-app-airoha-npu 的 LuCI Makefile 引用：$makefile_path"
-        fi
-    done < <(find "$package_dir" -type f -name Makefile -print0)
-}
-
 register_local_feed_source() {
     local custom_feed_dir="$1"
     local feeds_path="$2"
@@ -79,22 +40,15 @@ install_custom_feed() {
     local custom_feed_worktree_dir
     local custom_feed_name
 
+    # 仅保留 PassWall 及其调用的代理/分流依赖
     local base_custom_feed_packages=(
         xray-core xray-plugin dns2tcp dns2socks haproxy hysteria \
         naiveproxy shadowsocks-rust sing-box v2ray-core v2ray-geodata geoview v2ray-plugin \
-        tuic-client chinadns-ng ipt2socks trojan-plus simple-obfs shadowsocksr-libev \
-        v2dat adguardhome \
-        taskd luci-lib-xterm luci-lib-taskd \
-        lucky luci-app-lucky luci-app-amlogic \
-        easytier luci-app-easytier \
-        cups luci-app-cupsd
+        tuic-client chinadns-ng ipt2socks trojan-plus simple-obfs shadowsocksr-libev v2dat
     )
     local required_feed_dirs=(
-        cups tcping v2ray-geodata luci-lib-taskd
-        luci-app-netwiz luci-app-adguardhome luci-app-mosdns geo2txt
-        luci-app-passwall
-        oaf open-app-filter luci-app-oaf lucky luci-app-lucky luci-app-easytier
-        luci-app-emmc-health luci-app-airoha-npu luci-app-usteer-plus
+        tcping v2ray-geodata luci-app-netwiz luci-app-passwall
+        luci-app-usteer-plus
     )
     local custom_feed_sources=()
     local missing_feed_dirs=()
@@ -116,9 +70,7 @@ install_custom_feed() {
     custom_feed_sources=(
         "Openwrt-Passwall/openwrt-passwall-packages|https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git|main|tcping"
         "kenzok8/small-package|https://github.com/kenzok8/small-package.git||${base_custom_feed_packages[*]}"
-        "destan19/OpenAppFilter|https://github.com/destan19/OpenAppFilter.git|master|oaf open-app-filter luci-app-oaf"
         "huchd0/luci-app-netwiz|https://github.com/huchd0/luci-app-netwiz.git|master|luci-app-netwiz"
-        "sbwml/luci-app-mosdns|https://github.com/sbwml/luci-app-mosdns.git|v5|mosdns luci-app-mosdns geo2txt"
         "Openwrt-Passwall/openwrt-passwall|https://github.com/Openwrt-Passwall/openwrt-passwall.git|main|luci-app-passwall"
     )
 
@@ -143,37 +95,7 @@ install_custom_feed() {
         fi
     done
 
-    if ! sync_repo_root_package_to_feed_dir "https://github.com/ZqinKing/luci-app-adguardhome.git" "" "$custom_feed_dir" "ZqinKing/luci-app-adguardhome" "luci-app-adguardhome" 1; then
-        rm -rf "$custom_feed_dir"
-        return 1
-    fi
-
-    if ! sync_repo_root_package_to_feed_dir "https://github.com/adminchenyu/eMMC-Health.git" "main" "$custom_feed_dir" "adminchenyu/eMMC-Health" "luci-app-emmc-health"; then
-        rm -rf "$custom_feed_dir"
-        return 1
-    fi
-
-    if ! sync_repo_root_package_to_feed_dir "https://github.com/rchen14b/luci-app-airoha-npu.git" "main" "$custom_feed_dir" "rchen14b/luci-app-airoha-npu" "luci-app-airoha-npu"; then
-        rm -rf "$custom_feed_dir"
-        return 1
-    fi
-
     if ! sync_repo_root_package_to_feed_dir "https://github.com/ZqinKing/luci-app-usteer-plus.git" "" "$custom_feed_dir" "ZqinKing/luci-app-usteer-plus" "luci-app-usteer-plus"; then
-        rm -rf "$custom_feed_dir"
-        return 1
-    fi
-
-    if ! remove_nested_airoha_npu_package "$custom_feed_dir/luci-app-airoha-npu"; then
-        rm -rf "$custom_feed_dir"
-        return 1
-    fi
-
-    if ! fix_airoha_npu_luci_mk "$custom_feed_dir/luci-app-airoha-npu"; then
-        rm -rf "$custom_feed_dir"
-        return 1
-    fi
-
-    if ! fix_emmc_health_luci_js_deps "$custom_feed_dir/luci-app-emmc-health"; then
         rm -rf "$custom_feed_dir"
         return 1
     fi

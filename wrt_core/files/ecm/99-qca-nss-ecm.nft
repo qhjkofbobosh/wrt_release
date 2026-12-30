@@ -1,0 +1,7 @@
+# Included at table scope inside "table inet fw4" by firewall4
+# (include "/etc/nftables.d/*.nft"). The chain is recreated with every firewall
+# load, before forward_wan references it.
+chain ecm_rate_limit {
+	limit rate 1000/second burst 1000 packets counter return
+	counter drop
+}

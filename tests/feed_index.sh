@@ -40,16 +40,12 @@ endef
 EOF
 }
 
-for name in adguardhome emmc airoha usteer tcping; do
+for name in tcping usteer; do
     git init -q -b main "$WORK/repos/$name"
     case "$name" in
-        adguardhome)
-            cp "$ROOT/tests/fixtures/$name.Makefile" "$WORK/repos/$name/Makefile" ;;
         tcping)
             mkdir "$WORK/repos/tcping/tcping"
             cp "$ROOT/tests/fixtures/tcping.Makefile" "$WORK/repos/tcping/tcping/Makefile" ;;
-        emmc) make_package luci-app-emmc-health "$WORK/repos/$name" ;;
-        airoha) make_package luci-app-airoha-npu "$WORK/repos/$name" ;;
         usteer) make_package luci-app-usteer-plus "$WORK/repos/$name" ;;
     esac
     git -C "$WORK/repos/$name" add .
@@ -60,11 +56,8 @@ git_retry() {
     local args=("$@") i name
     for ((i = 0; i < ${#args[@]}; i++)); do
         case "${args[$i]}" in
-            https://github.com/ZqinKing/luci-app-adguardhome.git) name=adguardhome ;;
-            https://github.com/adminchenyu/eMMC-Health.git) name=emmc ;;
-            https://github.com/rchen14b/luci-app-airoha-npu.git) name=airoha ;;
-            https://github.com/ZqinKing/luci-app-usteer-plus.git) name=usteer ;;
             https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git) name=tcping ;;
+            https://github.com/ZqinKing/luci-app-usteer-plus.git) name=usteer ;;
             https://*) echo "Unexpected network access: ${args[$i]}" >&2; return 1 ;;
             *) continue ;;
         esac
@@ -84,9 +77,6 @@ sync_sparse_packages_to_feed_dir() {
     shift 4
     for pkg in "$@"; do
         make_package "$pkg" "$target/$pkg"
-        if [[ $pkg == cups ]]; then
-            cp "$ROOT/tests/fixtures/cups.Makefile" "$target/$pkg/Makefile"
-        fi
     done
     make_package luci-theme-vantage "$target/luci-theme-vantage"
     make_package luci-app-vantage "$target/luci-app-vantage"
@@ -94,22 +84,14 @@ sync_sparse_packages_to_feed_dir() {
 
 cd "$BUILD_DIR"
 install_custom_feed
-cmp "$ROOT/tests/fixtures/adguardhome.Makefile" custom_feed/luci-app-adguardhome/Makefile
 cmp "$ROOT/tests/fixtures/tcping.Makefile" custom_feed/tcping/Makefile
-git -C custom_feed/luci-app-adguardhome log -1 --format=%ct
-for package in luci-app-adguardhome; do
-    version=$(make -s -C "custom_feed/$package" --eval='qa-version:;@printf "%s\n" "$(PKG_SRC_VERSION)"' qa-version)
-    hash=$(git -C "custom_feed/$package" rev-parse --short=7 HEAD)
-    [[ $version == *"~$hash" ]]
-    echo "PASS: $package LuCI build version uses Git revision $version"
-done
 for package in \
     luci-app-homeproxy luci-app-openclash nikki luci-app-nikki mihomo-meta \
     ddns-go luci-app-ddns-go luci-app-cloudflarespeedtest netdata luci-app-netdata \
-    msd_lite luci-app-msd_lite; do
+    msd_lite luci-app-msd_lite luci-app-adguardhome luci-app-mosdns luci-app-lucky luci-app-easytier; do
     [[ ! -e "custom_feed/$package" ]]
 done
-echo "PASS: custom_feed imports retained source snapshots and omits first-batch packages"
+echo "PASS: custom_feed imports only PassWall/proxy dependencies and omits removed apps"
 
 # Load the real stage definition without executing the update entrypoint.
 source <(awk '/^stage_pre_install_source_fixes\(\) \{/,/^\}/' "${UPDATE_SCRIPT:-$BASE_PATH/update.sh}")
@@ -121,17 +103,14 @@ done < <(declare -f stage_pre_install_source_fixes |
 stage_pre_install_source_fixes
 install_feeds
 verify_custom_feed_installed_paths
-for package in luci-app-adguardhome tcping; do
+for package in tcping luci-app-passwall luci-app-netwiz; do
     grep -qx "Package: $package" feeds/custom_feed.index
 done
-awk '/^Package: / { on = ($2 == "libcups") } on && /^Depends:/ { print }' \
-    feeds/custom_feed.index >"$WORK/libcups.depends"
-cat "$WORK/libcups.depends"
-grep -q '+libavahi-client' "$WORK/libcups.depends"
-grep -Eq '(^|[[:space:]])\+libavahi([[:space:]]|$)' "$WORK/libcups.depends"
-echo "PASS: real feed index includes retained packages and both libcups dependencies"
+for package in oaf open-app-filter luci-app-oaf; do
+    [[ ! -e "custom_feed/$package" ]]
+done
+echo "PASS: real feed index includes PassWall, NetWiz and tcping without OAF"
 if [[ -n ${EVIDENCE_DIR:-} ]]; then
     mkdir -p "$EVIDENCE_DIR"
     cp -L feeds/custom_feed.index "$EVIDENCE_DIR/custom_feed.index"
-    cp "$WORK/libcups.depends" "$EVIDENCE_DIR/libcups.depends"
 fi

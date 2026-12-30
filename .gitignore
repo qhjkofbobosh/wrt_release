@@ -36,3 +36,7 @@ wrt_core/deconfig/test.config
 .sisyphus/
 AGENTS.md
 .omo/
+local_cache/
+action_build/
+
+.DS_Store

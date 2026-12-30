@@ -1,0 +1,3 @@
+# Appended inside chain forward_wan by firewall4 (option position chain-append),
+# right before the zone forwarding verdict chain.
+ct state new counter jump ecm_rate_limit comment "!fw4: ECM Rate Limit 1000/pps"

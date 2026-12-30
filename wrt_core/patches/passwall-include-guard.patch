@@ -1,0 +1,52 @@
+--- a/root/usr/share/passwall/nftables.sh
++++ b/root/usr/share/passwall/nftables.sh
+@@ -1767,21 +1767,42 @@
+ 	}
+ 	flush_include
+ 
+-	local __nft=" "
+-	__nft=$(cat <<- EOF
++	cat <<-'EOF' >> $FWI
++		passwall_guard() {
++			local f pid cmd
++			[ -d /tmp/etc/passwall/script_func ] || return 1
++			for f in /tmp/etc/passwall/script_func/*; do
++				[ -f "$f" ] || continue
++				pid=$(sed -n '1p' "$f" 2>/dev/null)
++				case "$pid" in ''|*[!0-9]*) continue ;; esac
++				kill -0 "$pid" 2>/dev/null || continue
++				cmd=$(sed -n '3p' "$f" 2>/dev/null)
++				case "$cmd" in
++					*'/bin/xray'*|*'/bin/sing-box'*|*'/bin/ssr-local'*|*'/bin/sslocal'*|*'/bin/hysteria'*|*'/bin/naive'*)
++						return 0
++						;;
++				esac
++			done
++			return 1
++		}
+ 
++		enabled=$(uci -q get passwall.@global[0].enabled)
++		acl_enabled=$(uci -q get passwall.@global[0].acl_enable)
++		if { [ "$enabled" != "1" ] && [ "$acl_enabled" != "1" ]; } || ! passwall_guard; then
++			nft delete table inet passwall 2>/dev/null
++			return 0
++		fi
++	EOF
++
++	cat <<-EOF >> $FWI
++
+ 		if ! nft list chain $NFTABLE_NAME mangle_prerouting | grep -q PSW_DIVERT; then
+ 			nft -f "${nft_chain_file}" || return 1
+ 		fi
+ 
+ 		${MY_PATH} update_lan_sets
+ 		${MY_PATH} update_wan_sets
+-	EOF
+-	)
+ 
+-	cat <<-EOF >> $FWI
+-	${__nft}
+-
+ 	return 0
+ 	EOF
+ 	return 0

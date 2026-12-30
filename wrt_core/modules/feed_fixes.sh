@@ -8,11 +8,11 @@ remove_unwanted_packages() {
         "luci-app-vssr" "luci-app-daed" "luci-app-dae" "luci-app-alist" "luci-app-homeproxy"
         "luci-app-haproxy-tcp" "luci-app-openclash" "luci-app-mihomo" "luci-app-appfilter"
         "luci-app-msd_lite" "luci-app-unblockneteasemusic" "luci-app-adguardhome"
-        "luci-app-fwknopd"
+        "luci-app-fwknopd" "luci-app-smartdns" "luci-app-vlmcsd"
     )
     local packages_net=(
         "haproxy" "xray-core" "xray-plugin" "dns2socks" "alist" "hysteria" "fwknop"
-        "mosdns" "adguardhome" "ddns-go" "naiveproxy" "shadowsocks-rust"
+        "mosdns" "smartdns" "vlmcsd" "adguardhome" "ddns-go" "naiveproxy" "shadowsocks-rust"
         "sing-box" "v2ray-core" "v2ray-geodata" "v2ray-plugin" "tuic-client"
         "chinadns-ng" "ipt2socks" "tcping" "trojan-plus" "simple-obfs" "shadowsocksr-libev"
         "dae" "daed" "mihomo" "geoview" "open-app-filter" "msd_lite"
@@ -57,74 +57,6 @@ remove_unwanted_packages() {
     fi
 }
 
-update_lucky() {
-    local lucky_repo_url="https://github.com/gdy666/luci-app-lucky.git"
-    local target_custom_feed_dir="$(get_custom_feed_worktree_dir)"
-    local lucky_dir="$target_custom_feed_dir/lucky"
-    local luci_app_lucky_dir="$target_custom_feed_dir/luci-app-lucky"
-
-    if [ ! -d "$lucky_dir" ] || [ ! -d "$luci_app_lucky_dir" ]; then
-        echo "Warning: $lucky_dir 或 $luci_app_lucky_dir 不存在，跳过 lucky 源代码更新。" >&2
-    else
-        local tmp_dir
-        tmp_dir=$(mktemp -d)
-
-        echo "正在从 $lucky_repo_url 稀疏检出 luci-app-lucky 和 lucky..."
-
-        if ! git_retry clone --depth 1 --filter=blob:none --no-checkout "$lucky_repo_url" "$tmp_dir"; then
-            echo "错误：从 $lucky_repo_url 克隆仓库失败" >&2
-            rm -rf "$tmp_dir"
-            return 0
-        fi
-
-        pushd "$tmp_dir" >/dev/null
-        git_retry sparse-checkout init --cone
-        git_retry sparse-checkout set luci-app-lucky lucky || {
-            echo "错误：稀疏检出 luci-app-lucky 或 lucky 失败" >&2
-            popd >/dev/null
-            rm -rf "$tmp_dir"
-            return 0
-        }
-        git_retry checkout --quiet
-
-        \cp -rf "$tmp_dir/luci-app-lucky/." "$luci_app_lucky_dir/"
-        \cp -rf "$tmp_dir/lucky/." "$lucky_dir/"
-
-        popd >/dev/null
-        rm -rf "$tmp_dir"
-        echo "luci-app-lucky 和 lucky 源代码更新完成。"
-    fi
-
-    local lucky_conf="$(get_custom_feed_worktree_dir)/lucky/files/luckyuci"
-    if [ -f "$lucky_conf" ]; then
-        sed -i "s/option enabled '1'/option enabled '0'/g" "$lucky_conf"
-        sed -i "s/option logger '1'/option logger '0'/g" "$lucky_conf"
-    fi
-
-    local version
-    version=$(find "$BASE_PATH/assets" -name "lucky_*.tar.gz" -printf "%f\n" | head -n 1 | sed -n 's/^lucky_\(.*\)_Linux.*$/\1/p')
-    if [ -z "$version" ]; then
-        echo "Warning: 未找到 lucky 补丁文件，跳过更新。" >&2
-        return 0
-    fi
-
-    local makefile_path="$(get_custom_feed_worktree_dir)/lucky/Makefile"
-    if [ ! -f "$makefile_path" ]; then
-        echo "Warning: lucky Makefile not found. Skipping." >&2
-        return 0
-    fi
-
-    echo "正在更新 lucky Makefile..."
-    local patch_line="\\t[ -f \$(TOPDIR)/../wrt_core/assets/lucky_${version}_Linux_\$(LUCKY_ARCH)_wanji.tar.gz ] && install -Dm644 \$(TOPDIR)/../wrt_core/assets/lucky_${version}_Linux_\$(LUCKY_ARCH)_wanji.tar.gz \$(DL_DIR)/\$(PKG_SOURCE)"
-
-    if grep -q "Build/Prepare" "$makefile_path"; then
-        sed -i "/Build\\/Prepare/a\\$patch_line" "$makefile_path"
-        sed -i '/wget/d' "$makefile_path"
-        echo "lucky Makefile 更新完成。"
-    else
-        echo "Warning: lucky Makefile 中未找到 'Build/Prepare'。跳过。" >&2
-    fi
-}
 
 remove_attendedsysupgrade() {
     find "$BUILD_DIR/feeds/luci/collections" -name "Makefile" | while read -r makefile; do
@@ -135,19 +67,12 @@ remove_attendedsysupgrade() {
     done
 }
 
-update_mosdns_deconfig() {
-    local mosdns_conf="$(get_custom_feed_worktree_dir)/luci-app-mosdns/root/etc/config/mosdns"
-    if [ -d "${mosdns_conf%/*}" ] && [ -f "$mosdns_conf" ]; then
-        sed -i 's/8000/300/g' "$mosdns_conf"
-        sed -i 's/5335/5336/g' "$mosdns_conf"
-    fi
-}
 
 disable_netwiz_proxy_wakeup() {
     local package_dir="$(get_custom_feed_worktree_dir)/luci-app-netwiz"
     local patch_file="$BASE_PATH/patches/netwiz-no-proxy-wakeup.patch"
     local rpcd="$package_dir/root/usr/libexec/rpcd"
-    local patch_args=(--fuzz=0 --no-backup-if-mismatch -d "$package_dir" -p1)
+    local patch_args=(--fuzz=0 -l --no-backup-if-mismatch -d "$package_dir" -p1)
 
     if [[ ! -f "$rpcd/netwiz" || ! -f "$rpcd/netwiz_dev" || ! -s "$patch_file" ]]; then
         echo "错误：缺少 NetWiz RPC 脚本或代理唤醒补丁：$rpcd、$patch_file" >&2
@@ -165,12 +90,31 @@ disable_netwiz_proxy_wakeup() {
     fi
 }
 
+install_netwiz_safety() {
+    local package_dir="$(get_custom_feed_worktree_dir)/luci-app-netwiz"
+    local monitor_loop="$package_dir/root/usr/libexec/netwiz-monitor-loop.sh"
+    local recovery="$package_dir/root/etc/init.d/netwiz-recovery"
+    local autodetect="$package_dir/root/usr/libexec/netwiz-autodetect.sh"
+
+    if [ ! -d "$package_dir" ]; then
+        echo "错误：缺少 luci-app-netwiz 源码目录：$package_dir" >&2
+        return 1
+    fi
+    if ! install -Dm755 "$BASE_PATH/files/netwiz/netwiz-monitor-loop.sh" "$monitor_loop" ||
+        ! install -Dm755 "$BASE_PATH/files/netwiz/netwiz-recovery" "$recovery"; then
+        echo "错误：无法安装 NetWiz 安全版监控与恢复脚本。" >&2
+        return 1
+    fi
+    # 移除自动协议探测引擎，禁止再自动改写 WAN 配置。
+    rm -f "$autodetect"
+}
+
 fix_netwiz_permissions() {
     local package_dir="$(get_custom_feed_worktree_dir)/luci-app-netwiz"
     local relative_path
     local executable_files=(
         root/usr/libexec/rpcd/netwiz root/usr/libexec/rpcd/netwiz_dev
-        root/usr/libexec/netwiz-autodetect.sh root/usr/libexec/netwiz-monitor-loop.sh
+        root/usr/libexec/netwiz-monitor-loop.sh
         root/etc/init.d/netwiz-monitor root/etc/init.d/netwiz-recovery
         root/etc/init.d/netwiz-watchdog root/etc/hotplug.d/dhcp/99-netwiz-guard
     )
@@ -187,26 +131,6 @@ fix_netwiz_permissions() {
     done
 }
 
-update_oaf_deconfig() {
-    local package_dir="$(get_custom_feed_worktree_dir)/open-app-filter"
-    local patch_file="$BASE_PATH/patches/oaf-default-off.patch"
-    local patch_args=(--fuzz=0 -d "$package_dir" -p1)
-
-    if [[ ! -f "$package_dir/files/appfilter.init" || ! -f "$patch_file" ]]; then
-        echo "错误：缺少 OAF 启动脚本或默认关闭补丁：$package_dir/files/appfilter.init、$patch_file" >&2
-        return 1
-    fi
-
-    # 仅在两个修改都已生效时跳过；上游结构变化时不允许静默开启 OAF。
-    if patch "${patch_args[@]}" --reverse --force --dry-run <"$patch_file" >/dev/null 2>&1; then
-        return 0
-    fi
-    if ! patch "${patch_args[@]}" --forward --batch --dry-run <"$patch_file" ||
-        ! patch "${patch_args[@]}" --forward --batch <"$patch_file"; then
-        echo "错误：无法应用 OAF 默认关闭补丁，请检查上游 appfilter.init。" >&2
-        return 1
-    fi
-}
 
 fix_compile_coremark() {
     local file="$BUILD_DIR/feeds/packages/utils/coremark/Makefile"
@@ -244,27 +168,59 @@ fix_rust_compile_error() {
     fi
 }
 
-fix_cups_libcups_avahi_depends() {
-    local makefile_path="$(get_custom_feed_worktree_dir)/cups/Makefile"
+fix_qca_nss_ecm_fw4_include() {
+    local pkg_dir="$BUILD_DIR/feeds/nss_packages/qca-nss-ecm"
+    local makefile files_dir anchor tmp
 
-    # Check if file exists
-    if [ ! -f "$makefile_path" ]; then
-        echo "cups: libcups Makefile not found, skip: $makefile_path"
+    if [ ! -d "$pkg_dir" ]; then
+        pkg_dir="$BUILD_DIR/package/feeds/nss_packages/qca-nss-ecm"
+    fi
+    if [ ! -d "$pkg_dir" ]; then
+        # VIKINGYFY owrt（PPE）不包含 qca-nss-ecm，无需修正。
         return 0
     fi
 
-    # Check if both deps already present within the libcups block only
-    if sed -n '/^[[:space:]]*define Package\/libcups[[:space:]]*$/,/^[[:space:]]*endef[[:space:]]*$/p' "$makefile_path" | grep -q "+libavahi-client" && \
-       sed -n '/^[[:space:]]*define Package\/libcups[[:space:]]*$/,/^[[:space:]]*endef[[:space:]]*$/p' "$makefile_path" | grep -q "+libavahi"; then
-        echo "cups: libcups avahi deps already present, skip"
-        return 0
+    makefile="$pkg_dir/Makefile"
+    files_dir="$pkg_dir/files"
+    anchor='$(INSTALL_DATA) ./files/qca-nss-ecm.firewall $(1)/etc/firewall.d/qca-nss-ecm'
+
+    if [ ! -f "$makefile" ] || [ ! -f "$files_dir/qca-nss-ecm.defaults" ]; then
+        echo "错误：qca-nss-ecm 包结构不符合预期：$pkg_dir" >&2
+        return 1
     fi
 
-    # Use scoped sed to modify DEPENDS only within Package/libcups block
-    sed -i '/^[[:space:]]*define Package\/libcups[[:space:]]*$/,/^[[:space:]]*endef[[:space:]]*$/ {
-        /DEPENDS:=/ s/$/ +libavahi-client +libavahi/
-    }' "$makefile_path"
+    if ! install -Dm644 "$BASE_PATH/files/ecm/qca-nss-ecm.nft" "$files_dir/qca-nss-ecm.nft" ||
+        ! install -Dm644 "$BASE_PATH/files/ecm/99-qca-nss-ecm.nft" "$files_dir/99-qca-nss-ecm.nft" ||
+        ! install -Dm644 "$BASE_PATH/files/ecm/qca-nss-ecm.defaults" "$files_dir/qca-nss-ecm.defaults"; then
+        echo "错误：无法安装 qca-nss-ecm fw4 nftables include 文件。" >&2
+        return 1
+    fi
 
-    echo "cups: added missing avahi deps to Package/libcups"
-    return 0
+    if ! grep -Fq "qca-nss-ecm.nft" "$makefile"; then
+        tmp="$(mktemp)" || return 1
+        if ! awk -v anchor="$anchor" '
+            { print }
+            !done && index($0, anchor) {
+                print "\t$(INSTALL_DIR) $(1)/etc/nftables.d"
+                print "\t$(INSTALL_DATA) ./files/qca-nss-ecm.nft $(1)/etc/firewall.d/qca-nss-ecm.nft"
+                print "\t$(INSTALL_DATA) ./files/99-qca-nss-ecm.nft $(1)/etc/nftables.d/99-qca-nss-ecm.nft"
+                done = 1
+            }
+        ' "$makefile" >"$tmp"; then
+            \rm -f "$tmp"
+            return 1
+        fi
+        if ! grep -Fq "99-qca-nss-ecm.nft" "$tmp"; then
+            \rm -f "$tmp"
+            echo "错误：qca-nss-ecm Makefile 缺少预期的安装锚点：$anchor" >&2
+            return 1
+        fi
+        mv -f "$tmp" "$makefile" || {
+            \rm -f "$tmp"
+            return 1
+        }
+    fi
+
+    echo "已修正 qca-nss-ecm fw4 include：限速链与 forward_wan 跳转交由 fw4 ruleset 渲染。"
 }
+

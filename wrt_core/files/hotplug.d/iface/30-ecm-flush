@@ -1,0 +1,24 @@
+#!/bin/sh
+# 家宽 BRAS 强制重拨后 PPPoE 会话会重建，但 nf_conntrack 与 NSS ECM 中
+# 仍保留旧会话的加速流，新连接可能被加速路径丢弃。WAN 接口重新上线时
+# 清空 ECM 加速表与 conntrack 表项，避免必须手动重启网络或路由器。
+[ "$ACTION" = "ifup" ] || exit 0
+
+case "$INTERFACE" in
+    wan|wan[0-9]*|wan_*|wan-*|pppoe*)
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+flushed=0
+if [ -e /sys/kernel/debug/ecm/ecm_db/defunct_all ]; then
+    echo 1 >/sys/kernel/debug/ecm/ecm_db/defunct_all 2>/dev/null && flushed=1
+fi
+if [ -e /proc/net/nf_conntrack ]; then
+    echo f >/proc/net/nf_conntrack 2>/dev/null && flushed=1
+fi
+
+[ "$flushed" = "1" ] && logger -t ecm-flush "WAN $INTERFACE ifup: flushed ECM/conntrack state"
+exit 0
