@@ -1,0 +1,75 @@
+#!/bin/sh
+# Copyright (C) 2026 huchd0 <https://github.com/huchd0/luci-app-netwiz>
+# Licensed under the GNU General Public License v3.0
+# 作用: Netwiz 设备防伪装 (防止修改 MAC 绕过断网功能)
+#
+# 本版本与上游的差异（只改了"生效方式"，判定逻辑保持一致）：
+#  1) 不再调用 /etc/init.d/firewall reload。上游每次发现伪装都全量重载防火墙，
+#     LAN 内设备频繁更换 MAC 时会反复重载，造成短时丢包/卡顿。这里改为用 nft
+#     单独插一条规则即时生效（秒级，只动一个链里的一个元素），uci 规则照常
+#     commit，下次防火墙自然重载或重启时由 fw4 接管，最终效果相同。
+#  2) 不再额外写 iptables -I FORWARD。fw4 用的是 nft，往 legacy 表里插规则不会
+#     生效，还会留下无人清理的 legacy 表。
+#  3) 修掉 `[ -z "$MACADDR" ] || [ -z "$HOSTNAME" ] || [ "$HOSTNAME" = "*" ] && exit 0`
+#     的优先级问题：原写法在 MACADDR 为空时整体短路为真，脚本会继续往下跑。
+#  4) 用 mkdir 锁合并并发：一批租约同时到达时只有第一个进入判定。
+
+# 1. 获取 IP 时触发
+[ "$ACTION" = "add" ] || [ "$ACTION" = "update" ] || exit 0
+[ -n "$MACADDR" ] || exit 0
+[ -n "$HOSTNAME" ] || exit 0
+[ "$HOSTNAME" = "*" ] && exit 0
+
+MAC_SAFE=$(printf '%s' "$MACADDR" | tr -d ':' | tr 'a-z' 'A-Z')
+
+is_blocked_mac() {
+    uci -q show firewall | grep -qE "\.name=.*nw_blk_$1"
+}
+
+# 2. 检查新 MAC 是否已被拉黑
+is_blocked_mac "$MAC_SAFE" && exit 0
+
+# 黑名单规则上限：设备反复换 MAC 时不至于把 firewall 配置撑到几千条。
+MAX_BLOCK_RULES=64
+if [ "$(uci -q show firewall | grep -c '\.name=.*nw_blk_')" -ge "$MAX_BLOCK_RULES" ]; then
+    logger -t Netwiz "block rules reached $MAX_BLOCK_RULES, skip auto-block for $HOSTNAME $MACADDR"
+    exit 0
+fi
+
+LOCK=/var/run/netwiz-guard.lock
+mkdir "$LOCK" 2>/dev/null || exit 0
+trap 'rmdir "$LOCK" 2>/dev/null' 0
+
+# 3. DHCP 租约查找所有与该设备“同名”的历史 MAC 地址
+KNOWN_MACS=$(awk -v hn="$HOSTNAME" '$4 == hn {print $2}' /tmp/dhcp.leases 2>/dev/null)
+
+for k_mac in $KNOWN_MACS; do
+    K_MAC_SAFE=$(printf '%s' "$k_mac" | tr -d ':' | tr 'a-z' 'A-Z')
+    [ -n "$K_MAC_SAFE" ] || continue
+
+    # 4. 检查以前用过的 MAC 是不是在断网黑名单里
+    is_blocked_mac "$K_MAC_SAFE" || continue
+
+
+    # 5. 持久化一条防火墙规则（不 reload，下次防火墙重载时由 fw4 接管）
+    uci -q add firewall rule >/dev/null
+    uci -q set firewall.@rule[-1].name="nw_blk_${MAC_SAFE}"
+    uci -q set firewall.@rule[-1].src="lan"
+    uci -q set firewall.@rule[-1].dest="wan"
+    uci -q set firewall.@rule[-1].src_mac="$MACADDR"
+    uci -q set firewall.@rule[-1].family="any"
+    uci -q set firewall.@rule[-1].target="DROP"
+    uci -q set firewall.@rule[-1].enabled="1"
+    uci commit firewall
+
+    # 6. 立刻用单条 nft 规则生效，避免全量 firewall reload
+    if nft list chain inet fw4 forward >/dev/null 2>&1 &&
+        nft insert rule inet fw4 forward ether saddr "$MACADDR" drop 2>/dev/null; then
+        logger -t Netwiz "Anti-Spoofing: [$HOSTNAME] $MACADDR blocked via nft (no firewall reload)"
+    else
+        logger -t Netwiz "Anti-Spoofing: [$HOSTNAME] $MACADDR queued in uci, applies at next firewall reload"
+    fi
+    break
+done
+
+exit 0

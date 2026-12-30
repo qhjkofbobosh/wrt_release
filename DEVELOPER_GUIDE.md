@@ -214,7 +214,9 @@ compile_base.config  →  <dev>.config  →  fragment1.config  →  fragment2.co
 
 ### 6.4 修改系统默认文件或运行时脚本
 `wrt_core/files/` 与 `validate_runtime_files`（`modules/lib/common.sh:21`）白名单一一对应，新增文件必须加入白名单：
-- `uci-defaults/991_custom_settings`：幂等写入 conntrack 上限 65536（512 MB 内存下的安全值）、ESTABLISHED 超时 43200、UDP/ICMP 超时与 `nf_conntrack hashsize=16384`、把 dropbear 的 `DirectInterface` 写回 `lan`；`set_custom_task` 清理旧版 `drop_caches` 定时任务、按 `/usr/bin/wireguard_watchdog` 存在性安装 watchdog cron，并在 `S99` 阶段由 `enforce_conntrack_settings` 显式加载模块、应用并校验 `nf_conntrack_max`
+- `uci-defaults/990_root_password`：首启在 root 仍是空口令/被锁定时写入默认口令 `password`（`$6$` 哈希，`chmod 600 /etc/shadow`），已设置过口令时不动，sysupgrade 保留 `/etc/shadow` 即不会覆盖
+- `uci-defaults/991_custom_settings`：幂等写入 conntrack 上限 65536（512 MB 内存下的安全值）、ESTABLISHED 超时 43200、UDP/ICMP 超时与 `nf_conntrack hashsize=16384`、把 dropbear 的 `DirectInterface` 写回 `lan`；`set_custom_task` 只清理旧版 `drop_caches` 与 `wireguard_watchdog` 定时任务并保持 `cronloglevel='9'`（不再注册 watchdog），并在 `S99` 阶段由 `enforce_conntrack_settings` 显式加载模块、应用并校验 `nf_conntrack_max`
+- `uci-defaults/994_branding`：按 key 改写 `/etc/os-release`、`/etc/device_info`、`/etc/openwrt_release` 的厂商/型号/修订与 HOME/BUG/SUPPORT/FIRMWARE 链接（改为 `Redmi` / `Redmi AX6` / `v1` / 本仓库），并把 banner 第一条分隔线后的信息行（上游会渲染出 `Dave's Guitar`）换成本仓库标识；键缺失则追加，banner 无分隔线结构时原样保留，可重复执行
 - `uci-defaults/992_set-wifi-uci.sh`：按 board_name 设置 Wi-Fi；仅在用户未自定义 SSID/加密时生效，country 仅在未设置时写入默认 `US`
 - `uci-defaults/993_disable_ttyd`：首启关闭 ttyd（上游默认空口令监听 `@lan:7681`），只写 `ttyd.@ttyd[0].enable=0`，其余 ttyd 参数不动
 - `uci-defaults/99-default-settings-chinese`：替换 `default-settings-chn` 上游脚本，仅设置中文时区与 NTP，移除 opkg 模式下无效的 `apk_mirror` 与 `/etc/apk` 操作
@@ -222,12 +224,12 @@ compile_base.config  →  <dev>.config  →  fragment1.config  →  fragment2.co
 - `hotplug.d/iface/30-ecm-flush`：`wan*` / `pppoe*` 接口 `ifup` 时总是写 `ecm_db/defunct_all` 失效加速缓存（不动 conntrack），仅当该接口 IPv4 地址变化时才清 `/proc/net/nf_conntrack`，地址记录在 `/var/run/ecm-flush/<iface>`；由 `install_ecm_flush_hotplug` 安装到 qualcommax base-files
 - `hotplug.d/ieee80211/20-wifi-defaults`：编号排在 wifi-scripts 的 `10-wifi-detect` 之后，仅当 section 仍是模板指纹（`ssid=LibWrt` 且 `encryption` 为空/`none`）时调用 `/usr/libexec/992_set-wifi-uci.sh --hotplug` 套用默认值并 `wifi reload`，消除“首启开放热点、二次重启才加密”的竞态；由 `install_wifi_early_defaults` 安装到 qualcommax base-files，配套要求非 VIKINGYFY 分支把 `992` 同时装到 `/usr/libexec`（755）
 - `ecm/99-qca-nss-ecm.nft`、`ecm/qca-nss-ecm.nft`、`ecm/qca-nss-ecm.defaults`：`fix_qca_nss_ecm_fw4_include` 在 `stage_pre_install_source_fixes` 中覆盖 `feeds/nss_packages/qca-nss-ecm/files/` 并注入 Makefile 安装行，使 ECM 限速改为 fw4 `nftables` include（链定义进 `/etc/nftables.d/99-qca-nss-ecm.nft`，`forward_wan` 通过 `chain-append` include `/etc/firewall.d/qca-nss-ecm.nft`），不再用 script include 改 live 表；源码不含 qca-nss-ecm（如 VIKINGYFY owrt）时静默跳过
-- `netwiz/netwiz-monitor-loop.sh`、`netwiz/netwiz-recovery`：安全版 NetWiz 监控与开机恢复脚本，由 `install_netwiz_safety` 覆盖并要求删除 `netwiz-autodetect.sh`
+- `netwiz/netwiz-monitor-loop.sh`、`netwiz/netwiz-recovery`、`netwiz/99-netwiz-guard`：安全版 NetWiz 监控、开机恢复与防伪装热插拔脚本，由 `install_netwiz_safety` 覆盖并要求删除 `netwiz-autodetect.sh`。`99-netwiz-guard` 必须被覆盖：上游版本每次判定伪装都会 `iptables -I FORWARD` + `/etc/init.d/firewall reload`，造成反复全量重载；本仓库版本只插一条 `nft insert rule inet fw4 forward ether saddr ... drop` 即时生效，uci 规则照常 commit，带 mkdir 锁与 64 条上限
 - `sbin/cpuusage`、`sbin/hnatusage`、`sbin/nss_diag.sh`：状态页 CPU/PPE/NSS 显示与诊断
 - `pbr/pbr.user.cmcc[6]`：中国移动 IPv4/IPv6 策略路由
 - `misc/tempinfo`：CPU/Wi-Fi 温度显示
 
-安装路径与权限由 `modules/default_settings.sh`、`target_fixes.sh`、`feed_fixes.sh`、`service_fixes.sh` 决定，修改后用 `bash tests/runtime_files.sh`、`bash tests/ecm_flush.sh`、`bash tests/ecm_rate_limit.sh`、`bash tests/netwiz_safety.sh`、`bash tests/wifi_defaults.sh`、`bash tests/wifi_early_defaults.sh`、`bash tests/ttyd_defaults.sh` 和 `bash tests/nss_logging.sh` 验证。conntrack 参数本身由 `bash tests/conntrack_defaults.sh` 覆盖。
+安装路径与权限由 `modules/default_settings.sh`、`target_fixes.sh`、`feed_fixes.sh`、`service_fixes.sh` 决定，修改后用 `bash tests/runtime_files.sh`、`bash tests/ecm_flush.sh`、`bash tests/ecm_rate_limit.sh`、`bash tests/netwiz_safety.sh`、`bash tests/wifi_defaults.sh`、`bash tests/wifi_early_defaults.sh`、`bash tests/ttyd_defaults.sh`、`bash tests/nss_logging.sh`、`bash tests/branding.sh`、`bash tests/root_password.sh` 和 `bash tests/wireguard_cron.sh` 验证。conntrack 参数本身由 `bash tests/conntrack_defaults.sh` 覆盖。
 
 ### 6.5 修改 Docker / nftables 兼容逻辑
 入口是 `modules/docker.sh:docker_stack_sync_nftables_compat`（由 `update.sh:132` 在 feeds install 后调用）。支持：
@@ -254,14 +256,16 @@ cd /Users/thewire/CodeBuddy/wrt_release
 bash tests/build_config.sh        # 2 个 Redmi AX6 变体的 .config 边界、USB 禁用与片段装配、defconfig 钩子
 bash tests/ci_preclone.sh         # repo_flag 与国内镜像过滤、执行权限校验
 bash tests/conntrack_defaults.sh  # conntrack 默认值、S99 显式应用校验与可见失败
-bash tests/ecm_flush.sh           # WAN ifup 时清空 NSS ECM 与 conntrack
+bash tests/branding.sh            # os-release/device_info/banner 品牌字段改写与幂等
+bash tests/ecm_flush.sh           # WAN ifup 时失效 NSS ECM，仅地址变化时清 conntrack
 bash tests/ecm_rate_limit.sh      # qca-nss-ecm fw4 nftables include 与 99-qca-nss-ecm UCI 配置
 bash tests/feed_sync.sh           # 稀疏/单包同步与 Git 元数据保留策略
 bash tests/feed_index.sh <sparse-immortalwrt-tree>   # 需一份上游源码树，验证真实 feeds 索引
 bash tests/netwiz.sh              # 代理自动唤醒移除的幂等与部分写入拒绝
-bash tests/netwiz_safety.sh       # 删除自动探测、空闲休眠与遗留 WAN 备份清理
+bash tests/netwiz_safety.sh       # 删除自动探测、空闲休眠、遗留 WAN 备份清理与防伪装脚本覆盖
 bash tests/nss_logging.sh         # qca-nss-drv enable_log 关闭（两种上游布局、幂等、缺包跳过）
 bash tests/passwall.sh            # PassWall include 保护补丁与四种运行场景
+bash tests/root_password.sh       # root 默认口令首启写入、已设口令不被覆盖
 bash tests/pbr_sync.sh            # PBR 1.2.4 上游快照成对同步
 bash tests/repo_safety.sh         # 构建目录独立性与 origin 校验
 bash tests/runtime_files.sh       # files/ 安装路径与权限
@@ -270,9 +274,10 @@ bash tests/tempinfo.sh            # 温度脚本输出
 bash tests/ttyd_defaults.sh       # ttyd 首启默认关闭的幂等与参数保留
 bash tests/wifi_defaults.sh       # Wi-Fi 默认值 hotplug/uci-defaults 行为
 bash tests/wifi_early_defaults.sh # 首启 Wi-Fi 竞态兜底：模板指纹判定、幂等、安装路径与权限
+bash tests/wireguard_cron.sh      # custom_task 不再注册 wireguard_watchdog，只清理历史残留
 ```
 
-**平台注意**：测试套件面向 Linux/GNU 工具链设计。在 macOS（bash 3.2、BSD patch、BSD stat）上实测 `ci_preclone.sh`、`conntrack_defaults.sh`、`ecm_rate_limit.sh`、`feed_sync.sh`、`netwiz.sh`、`passwall.sh`、`pbr_sync.sh`、`repo_safety.sh`、`ttyd_defaults.sh`、`wifi_defaults.sh` 通过；`ecm_flush.sh`/`netwiz_safety.sh`/`wifi_early_defaults.sh` 的权限断言使用 `stat -c`，在 macOS 上仅 `stat` 步骤失败；`build_config.sh` 因 bash 3.2 不支持 `local -n` 失败，`runtime_files.sh`/`rust_host_prebuilt.sh` 因 `stat -c`/`chmod --reference` 为 GNU 语法失败，`tempinfo.sh` 受 BSD `echo -n` 行为差异影响。**正式验证请在 Ubuntu 24.04 或容器内执行**。
+**平台注意**：测试套件面向 Linux/GNU 工具链设计。在 macOS（bash 3.2、BSD patch、BSD stat）上实测 `ci_preclone.sh`、`conntrack_defaults.sh`、`ecm_rate_limit.sh`、`feed_sync.sh`、`netwiz.sh`、`passwall.sh`、`pbr_sync.sh`、`repo_safety.sh`、`ttyd_defaults.sh`、`wifi_defaults.sh` 通过；`ecm_flush.sh`/`netwiz_safety.sh`/`wifi_early_defaults.sh` 的权限断言使用 `stat -c`，在 macOS 上仅 `stat` 步骤失败；`build_config.sh` 因 bash 3.2 不支持 `local -n` 失败，`runtime_files.sh`/`rust_host_prebuilt.sh` 因 `stat -c`/`chmod --reference` 为 GNU 语法失败，`tempinfo.sh` 受 BSD `echo -n` 行为差异影响。本轮新增的 `branding.sh`、`root_password.sh`、`wireguard_cron.sh` 依赖 GNU `sed -i`，macOS 上会直接报错，同样请在容器内执行。**正式验证请在 Ubuntu 24.04 或容器内执行**。
 
 ---
 

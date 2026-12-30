@@ -187,15 +187,14 @@ boot() {
     # 反而会清理页缓存并引发闪存/内存抖动，影响长期运行稳定性。
     sed -i '/drop_caches/d' /etc/crontabs/root
 
+    # 不再注册 wireguard_watchdog。上游会无条件每 15 分钟跑一次该脚本，而它只在
+    # 有 WireGuard 接口时才做事，本机没配 WireGuard 就是纯粹的空跑（还会触发一次
+    # ubus 查询）。这一行同时清掉老版本写进 crontab 的残留，保证升级后不再跑。
     sed -i '/wireguard_watchdog/d' /etc/crontabs/root
 
-    # 不依赖 boot 阶段 wg show 的结果：wireguard_watchdog 会通过 ubus
-    # 查找当前活跃的 WireGuard 接口，无接口时直接退出。
-    if [ -x /usr/bin/wireguard_watchdog ]; then
-        echo "*/15 * * * * /usr/bin/wireguard_watchdog" >>/etc/crontabs/root
-        uci set system.@system[0].cronloglevel='9'
-        uci commit system
-    fi
+    # cronloglevel 保持 9（只记错误），减少 crond 每条任务的 syslog 噪音。
+    uci set system.@system[0].cronloglevel='9'
+    uci commit system
 
     crontab /etc/crontabs/root
     [ -x /etc/init.d/cron ] && /etc/init.d/cron restart

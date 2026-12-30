@@ -90,7 +90,7 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 
 ### 首次开机默认值
 
-- 管理地址 `http://192.168.1.1`，root 初始无密码；第一次登录请立刻在「系统 → 管理权」设置密码（SSH 的 22 端口监听在 `lan`，dropbear 用系统密码认证）。
+- 管理地址 `http://192.168.1.1`，root 默认口令 `password`（`uci-defaults/990_root_password` 首启写入，只在 root 仍为空口令/被锁定时生效，sysupgrade 不会覆盖你改过的口令）。第一次登录请立刻改掉：命令行 `passwd`，或「系统 → 管理权」。SSH 的 22 端口只监听 `lan`，dropbear 用系统密码认证。
 - Wi-Fi：5G `Redmi_AX6_5G`（信道 149 / HE80 / 22 dBm）、2.4G `Redmi_AX6`（信道 1 / HE20 / 21 dBm），密码均为 `12345678`；首次开机即已加密（`20-wifi-defaults` 兜底，不会出现“先开放、重启后才加密”）。
 - ttyd 网页终端默认关闭；需要时在「系统 → 终端 → 配置」里设好用户名与密码，或 `uci set ttyd.@ttyd[0].enable=1 && uci commit ttyd && /etc/init.d/ttyd start`。
 
@@ -165,4 +165,7 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 - **ECM 1000pps 限速规则（fw4 include 修复）**：上游 `qca-nss-ecm` 使用 `type=script` include 在 fw4 加载整份 ruleset 之后直接 `nft add chain/rule`；追加的 `jump ecm_rate_limit` 落在 `forward_wan` 末尾 zone verdict `jump` 之后，永远不可达，重载时规则也会被 `flush table` 清掉。现由 `fix_qca_nss_ecm_fw4_include` 在构建期改为 `type=nftables`：`/etc/nftables.d/99-qca-nss-ecm.nft` 在 `table inet fw4` 内定义 `ecm_rate_limit` 链，`/etc/firewall.d/qca-nss-ecm.nft` 通过 `position=chain-append`、`chain=forward_wan` 注入 `ct state new ... jump ecm_rate_limit`，由 fw4 随 ruleset 一起渲染和重载（仅 LiBwrt 的 `nss_packages` 含该包；fw3 仍保留旧脚本 include）。
 - **conntrack 应用可靠性与上限**：`991_custom_settings` 写入 `nf_conntrack_max=65536`、`tcp_timeout_established=43200`、`hashsize=16384`；`S99custom_task` 在 `nf_conntrack` 加载后显式 `modprobe`、逐项 `sysctl -w` 并校验最终值，失败会写系统日志，避免 `S11sysctl` 的 `sysctl -e -p` 静默跳过。上限按 AX6 的 512 MB 内存收敛（每条约 300~400 B，65536 条约 20~25 MB），262144 在最坏情况下要 80~100 MB，重负载时容易 OOM 或把 zram 压爆；家用场景通常只有几千条，6 万条已远高于需求。
 - **PassWall include 残留与内存不足**：`passwall-include-guard.patch` 使 fw4 重载时生成的 `/var/etc/passwall.include` 先检查 PassWall 配置启用状态和代理核心进程存活；不满足时删除 `inet passwall` 表而不是用旧快照恢复失效端口。另在 `compile_base.config` 启用 `zram-swap`、`kmod-zram`、LZO 内核后端及 BusyBox swap 命令，为 512 MB 内存的 AX6 提供压缩内存交换，降低 xray-core 被 OOM 杀掉的概率。
+- **去掉 wireguard_watchdog 定时任务**：上游 `custom_task` 会在每次启动时往 `/etc/crontabs/root` 追加 `*/15 * * * * /usr/bin/wireguard_watchdog`。该脚本只在存在 WireGuard 接口时才有事可做，本机没配 WireGuard 就是每 15 分钟空跑一次（还带一次 ubus 查询）。现在 `set_custom_task` 只做两件事：删掉这一行的历史残留、保持 `cronloglevel='9'` 减少 crond 日志；完全不再注册它。需要 WireGuard 保活时手动加一条即可。
+- **品牌信息修正**：上游 `os-release` / `device_info` 里是 `OPENWRT_DEVICE_MANUFACTURER="LibWrt"`、`PRODUCT="Generic"`、`REVISION="v0"`，`HOME_URL` 等指向 immortalwrt.org，登录 banner 的内核代号是 `Dave's Guitar`。新增 `uci-defaults/994_branding` 在首启按 key 改写这几份文件（厂商 `Redmi`、型号 `Redmi AX6`、修订 `v1`、链接指向本仓库），banner 只替换第一条分隔线后的信息行、ASCII 图形保持原样；键名不存在时追加，找不到 banner 分隔线结构就原样保留，可重复执行。
+- **NetWiz 防伪装不再重载防火墙（此前漏装）**：`99-netwiz-guard` 在检测到设备换 MAC 时，上游会 `iptables -I FORWARD` + `nft insert` 再 `/etc/init.d/firewall reload`——每次命中都全量重载防火墙，局域网短时丢包/卡顿。本仓库版本改成只往 `inet fw4 forward` 插一条 `ether saddr ... drop`（秒级、不动整份 ruleset），uci 规则照常 commit 供下次重载接管，并有 mkdir 锁合批与 64 条上限。**此前 `install_netwiz_safety` 只装了监控与恢复两个文件，漏装了这个脚本，镜像里跑的一直是上游的 reload 版本**；现在构建时会一并覆盖。
 - **NetWiz 自动探测移除**：构建时删除 `netwiz-autodetect.sh`，将 `netwiz-monitor-loop.sh` 改为空闲 30 秒休眠且不再轮询 WAN carrier，`netwiz-recovery` 只清理遗留 `network.netwiz_wan_bak` 而不覆盖当前配置；保留 LuCI 中的手动配置向导与回滚检查。

@@ -94,15 +94,21 @@ install_netwiz_safety() {
     local package_dir="$(get_custom_feed_worktree_dir)/luci-app-netwiz"
     local monitor_loop="$package_dir/root/usr/libexec/netwiz-monitor-loop.sh"
     local recovery="$package_dir/root/etc/init.d/netwiz-recovery"
+    local guard="$package_dir/root/etc/hotplug.d/dhcp/99-netwiz-guard"
     local autodetect="$package_dir/root/usr/libexec/netwiz-autodetect.sh"
 
     if [ ! -d "$package_dir" ]; then
         echo "错误：缺少 luci-app-netwiz 源码目录：$package_dir" >&2
         return 1
     fi
+    # 必须覆盖 99-netwiz-guard：上游版本每次发现伪装 MAC 都会
+    # /etc/init.d/firewall reload（全量重载，局域网短时丢包），本仓库版本只插一条
+    # nft 规则即时生效，不重载防火墙。此前只装监控与恢复两个文件，漏掉了这个脚本，
+    # 镜像里跑的一直是上游的 reload 版本。
     if ! install -Dm755 "$BASE_PATH/files/netwiz/netwiz-monitor-loop.sh" "$monitor_loop" ||
-        ! install -Dm755 "$BASE_PATH/files/netwiz/netwiz-recovery" "$recovery"; then
-        echo "错误：无法安装 NetWiz 安全版监控与恢复脚本。" >&2
+        ! install -Dm755 "$BASE_PATH/files/netwiz/netwiz-recovery" "$recovery" ||
+        ! install -Dm755 "$BASE_PATH/files/netwiz/99-netwiz-guard" "$guard"; then
+        echo "错误：无法安装 NetWiz 安全版监控、恢复与防伪装脚本。" >&2
         return 1
     fi
     # 移除自动协议探测引擎，禁止再自动改写 WAN 配置。

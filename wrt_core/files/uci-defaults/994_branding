@@ -1,0 +1,69 @@
+#!/bin/sh
+# 修正上游遗留的品牌字段。LiBwrt 的 os-release / device_info 里保留着
+#   OPENWRT_DEVICE_MANUFACTURER="LibWrt" / PRODUCT="Generic" / REVISION="v0"
+#   HOME_URL/BUG_URL/... 指向 immortalwrt.org
+# 登录 banner 的内核代号是 "Dave's Guitar"。这些只在构建期生成，运行期改写一份
+# 即可，不依赖上游 version.mk 的变量名（上游改名字也不会失效）。
+#
+# 想换成自己的信息，直接改下面几行常量。
+
+BRAND_REPO="https://github.com/qhjkofbobosh/wrt_release"
+BRAND_MANUFACTURER="Redmi"
+BRAND_MANUFACTURER_URL="https://www.mi.com/"
+BRAND_PRODUCT="Redmi AX6"
+BRAND_REVISION="v1"
+BRAND_TAG="self-built"
+
+[ -f /etc/os-release ] || exit 0
+
+# key=value 改写；键不存在则追加。fmt 为引号风格（" 或 '）。
+set_key() {
+    file="$1"
+    key="$2"
+    value="$3"
+    quote="$4"
+    [ -f "$file" ] || return 0
+    if grep -q "^${key}=" "$file"; then
+        sed -i "s|^${key}=.*|${key}=${quote}${value}${quote}|" "$file"
+    else
+        printf '%s=%s%s%s\n' "$key" "$quote" "$value" "$quote" >>"$file"
+    fi
+}
+
+set_key /etc/os-release HOME_URL "$BRAND_REPO" '"'
+set_key /etc/os-release BUG_URL "$BRAND_REPO/issues" '"'
+set_key /etc/os-release SUPPORT_URL "$BRAND_REPO/discussions" '"'
+set_key /etc/os-release FIRMWARE_URL "$BRAND_REPO/releases" '"'
+set_key /etc/os-release OPENWRT_DEVICE_MANUFACTURER "$BRAND_MANUFACTURER" '"'
+set_key /etc/os-release OPENWRT_DEVICE_MANUFACTURER_URL "$BRAND_MANUFACTURER_URL" '"'
+set_key /etc/os-release OPENWRT_DEVICE_PRODUCT "$BRAND_PRODUCT" '"'
+set_key /etc/os-release OPENWRT_DEVICE_REVISION "$BRAND_REVISION" '"'
+
+set_key /etc/device_info DEVICE_MANUFACTURER "$BRAND_MANUFACTURER" "'"
+set_key /etc/device_info DEVICE_MANUFACTURER_URL "$BRAND_MANUFACTURER_URL" "'"
+set_key /etc/device_info DEVICE_PRODUCT "$BRAND_PRODUCT" "'"
+set_key /etc/device_info DEVICE_REVISION "$BRAND_REVISION" "'"
+
+dist_name=$(awk -F= '$1 == "NAME" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release 2>/dev/null)
+dist_version=$(awk -F= '$1 == "VERSION" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release 2>/dev/null)
+[ -n "$dist_name" ] || dist_name="LibWrt"
+set_key /etc/openwrt_release DISTRIB_DESCRIPTION "${dist_name} ${dist_version} (${BRAND_PRODUCT} ${BRAND_TAG})" "'"
+
+# banner：把第一条分隔线后面那行（"%D %V, %C" 渲染结果，带 Dave's Guitar 代号）
+# 整行换成自己的标识；找不到分隔线结构的 banner 原样保留。
+if [ -f /etc/banner ]; then
+    banner_info=" ${dist_name} ${dist_version}  |  ${BRAND_PRODUCT}  |  ${BRAND_TAG}"
+    awk -v info="$banner_info" '
+        /^[[:space:]]*-+[[:space:]]*$/ { sep++; print; next }
+        sep == 1 && !done { print info; done = 1; next }
+        { print }
+    ' /etc/banner >/etc/banner.new 2>/dev/null
+    if grep -qF "$banner_info" /etc/banner.new 2>/dev/null; then
+        mv /etc/banner.new /etc/banner
+        chmod 644 /etc/banner 2>/dev/null
+    else
+        rm -f /etc/banner.new
+    fi
+fi
+
+exit 0

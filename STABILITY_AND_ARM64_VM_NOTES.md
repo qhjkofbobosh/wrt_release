@@ -257,3 +257,17 @@ Rootfs 内已确认包含 overlay 文件：`/etc/uci-defaults/991_custom_setting
 4. **dropbear 恢复只监听 lan**。`991` 原来直接 `uci delete dropbear.main.DirectInterface`，dropbear 会绑到 `0.0.0.0:22`；虽然 fw4 的 `wan` 区 `input` 默认 `REJECT`，但只要多一条端口转发/放行规则就会把 root shell 暴露到外网。现在改为显式写回 `'lan'`，并在脚本注释里保留"确实需要时手动解除"的命令；`tests/conntrack_defaults.sh` 的断言同步改成 `uci -q set ... DirectInterface=lan`。
 
 验证：Linux 容器内 `conntrack_defaults`、`ecm_flush`、`nss_logging`、`runtime_files`、`wifi_defaults`、`wifi_early_defaults`、`ttyd_defaults`、`ecm_rate_limit`、`netwiz`、`netwiz_safety`、`passwall`、`pbr_sync`、`tempinfo`、`build_config`、`repo_safety`、`feed_sync` 共 16 项全部通过。待云编译确认：`/proc/sys/net/netfilter/nf_conntrack_max` 为 65536、`/etc/config/nss` 为 `enable_log '0'`、`ip -4 addr show br-lan` 时代 dropbear 只绑 `br-lan`、同 IP 重拨后 `conntrack -C` 计数不清零。
+
+---
+
+## 10. 默认值与品牌（2026-12-31 第五轮）
+
+四件事都是"上游默认值不合适"，都尽量做在最小改动面上：
+
+1. **不再注册 wireguard_watchdog**。上游 `custom_task` 每次启动都往 `/etc/crontabs/root` 追加 `*/15 * * * * /usr/bin/wireguard_watchdog`。该脚本只在存在 WireGuard 接口时才会动手，没配 WireGuard 时每 15 分钟纯空跑（还带一次 ubus 查询）。现在只保留 `sed -i '/wireguard_watchdog/d'` 清历史残留 + 保持 `cronloglevel='9'`，不再写这一行。`tests/wireguard_cron.sh` 用隔离的 `$ETC/crontabs/root` 验证"清理 + 不注册"。
+2. **品牌字段**。`os-release` 是构建期产物：厂商 `LibWrt`、型号 `Generic`、修订 `v0`，`HOME_URL` 指向 immortalwrt.org；`device_info` 与 `openwrt_release` 同理；登录 banner 的信息行渲染出内核代号 `Dave's Guitar`。新增 `uci-defaults/994_branding`，首启按 key 改写（`Redmi` / `Redmi AX6` / `v1` / 本仓库链接），banner 只替换第一条分隔线后的那一行、ASCII 图形不动，找不到分隔线结构就原样保留。选运行期改写而不是 patch `include/version.mk`，是为了不绑上游变量名（上游改名也不会静默失效）。`tests/branding.sh` 覆盖四份文件 + 幂等 + 异常 banner 布局。
+3. **NetWiz 防伪装不再重载防火墙**。这里先纠正一个事实：仓库里的 `99-netwiz-guard` 早就改成"只插一条 nft 规则"，但 `install_netwiz_safety` 只装了 monitor-loop 与 recovery 两个文件，**漏装了这个热插拔脚本**，所以镜像里跑的仍是上游版本（`iptables -I FORWARD` + `/etc/init.d/firewall reload`）。现在安装函数会一并覆盖它。对"LAN 内设备频繁换 MAC"的场景：判定命中后只 `nft insert rule inet fw4 forward ether saddr <mac> drop`，秒级生效、不动整份 ruleset；uci 规则照常 commit，下次防火墙重载时由 fw4 接管；mkdir 锁把同时到达的租约合批，黑名单上限 64 条，日志合并成一行。
+4. **root 默认口令**。镜像 `/etc/shadow` 是 `root:::`（空口令）。新增 `uci-defaults/990_root_password`，只在 root 为空/被锁（`!`、`*`）时写入 `password` 的 `$6$` 哈希并 `chmod 600`；已设置过口令一律不动，sysupgrade 保留 `/etc/shadow` 时不会覆盖。SSH 仍只监听 `lan`（第 9 节），风险等于"局域网内弱口令"，登录后请立刻 `passwd`。
+
+验证：容器内全部离线测试通过（新增 `branding.sh`、`root_password.sh`、`wireguard_cron.sh`，扩展 `netwiz_safety.sh` 与 `conntrack_defaults.sh`）。待实机确认：`/etc/os-release` 无 `immortalwrt`、`uci get system.@system[0].cronloglevel` 为 9、`crontab -l` 无 `wireguard_watchdog`、`/etc/hotplug.d/dhcp/99-netwiz-guard` 里没有 `firewall reload`、SSH 用 `password` 能登录且 `passwd` 改后重启仍生效。
+

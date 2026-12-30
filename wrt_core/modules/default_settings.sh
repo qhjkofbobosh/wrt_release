@@ -9,6 +9,8 @@ fix_default_set() {
 
     install -Dm544 "$BASE_PATH/files/uci-defaults/991_custom_settings" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/991_custom_settings"
     install -Dm544 "$BASE_PATH/files/uci-defaults/993_disable_ttyd" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/993_disable_ttyd"
+    install -Dm544 "$BASE_PATH/files/uci-defaults/990_root_password" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/990_root_password"
+    install -Dm544 "$BASE_PATH/files/uci-defaults/994_branding" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/994_branding"
     local wifi_defaults_path="$BUILD_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh"
     if is_vikingyfy_owrt_build; then
         local wifi_detect_path="$BUILD_DIR/package/network/config/wifi-scripts/files/etc/hotplug.d/ieee80211/10-wifi-detect"

@@ -22,9 +22,15 @@ touch "$pkg/root/usr/libexec/rpcd/netwiz" "$pkg/root/usr/libexec/rpcd/netwiz_dev
 install_netwiz_safety
 monitor="$pkg/root/usr/libexec/netwiz-monitor-loop.sh"
 recovery="$pkg/root/etc/init.d/netwiz-recovery"
+guard="$pkg/root/etc/hotplug.d/dhcp/99-netwiz-guard"
 [[ ! -e "$pkg/root/usr/libexec/netwiz-autodetect.sh" ]]
 cmp "$BASE_PATH/files/netwiz/netwiz-monitor-loop.sh" "$monitor"
 cmp "$BASE_PATH/files/netwiz/netwiz-recovery" "$recovery"
+# 防伪装脚本必须被本仓库的版本覆盖：上游版本每次命中都 firewall reload。
+cmp "$BASE_PATH/files/netwiz/99-netwiz-guard" "$guard"
+! grep -q 'init.d/firewall reload' "$guard"
+! grep -q 'iptables -I FORWARD' "$guard"
+grep -q 'nft insert rule inet fw4 forward' "$guard"
 sh -n "$monitor"
 sh -n "$recovery"
 ! grep -q 'netwiz-autodetect' "$monitor"
@@ -44,6 +50,7 @@ echo 'PASS: NetWiz auto-detect removed, monitor sleeps when idle, stale WAN back
 install_netwiz_safety
 cmp "$BASE_PATH/files/netwiz/netwiz-monitor-loop.sh" "$monitor"
 cmp "$BASE_PATH/files/netwiz/netwiz-recovery" "$recovery"
+cmp "$BASE_PATH/files/netwiz/99-netwiz-guard" "$guard"
 fix_netwiz_permissions
 for f in "$monitor" "$recovery" "$pkg/root/usr/libexec/rpcd/netwiz" \
     "$pkg/root/usr/libexec/rpcd/netwiz_dev" "$pkg/root/etc/init.d/netwiz-monitor" \

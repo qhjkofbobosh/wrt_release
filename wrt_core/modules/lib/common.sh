@@ -22,9 +22,10 @@ validate_runtime_files() {
     local file
     for file in uci-defaults/991_custom_settings uci-defaults/992_set-wifi-uci.sh \
         uci-defaults/99-default-settings-chinese init.d/set-irq-affinity \
-        uci-defaults/993_disable_ttyd hotplug.d/ieee80211/20-wifi-defaults \
+        uci-defaults/993_disable_ttyd uci-defaults/990_root_password \
+        uci-defaults/994_branding hotplug.d/ieee80211/20-wifi-defaults \
         hotplug.d/iface/30-ecm-flush netwiz/netwiz-monitor-loop.sh \
-        netwiz/netwiz-recovery \
+        netwiz/netwiz-recovery netwiz/99-netwiz-guard \
         ecm/qca-nss-ecm.nft ecm/99-qca-nss-ecm.nft ecm/qca-nss-ecm.defaults \
         sbin/cpuusage sbin/hnatusage sbin/nss_diag.sh \
         pbr/pbr.user.cmcc pbr/pbr.user.cmcc6 misc/tempinfo; do

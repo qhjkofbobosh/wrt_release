@@ -72,14 +72,14 @@ sh -n "$init"
 ! grep -q 'drop_caches' "$init"
 ! grep -q 'wg show' "$init"
 grep -q "sed -i '/drop_caches/d' /etc/crontabs/root" "$init"
-grep -q "if \[ -x /usr/bin/wireguard_watchdog \]" "$init"
-grep -q '/usr/bin/wireguard_watchdog' "$init"
+grep -q "sed -i '/wireguard_watchdog/d' /etc/crontabs/root" "$init"
+! grep -q '/usr/bin/wireguard_watchdog' "$init"
 grep -q '/etc/init.d/cron restart' "$init"
 grep -q 'enforce_conntrack_settings || true' "$init"
 grep -q 'modprobe nf_conntrack' "$init"
 grep -q 'sysctl -w' "$init"
 ! grep -q 'sysctl -e' "$init"
-echo 'PASS: custom_task cleans legacy drop_caches cron and installs wireguard watchdog without wg show'
+echo 'PASS: custom_task cleans legacy drop_caches/wireguard_watchdog cron entries and does not reschedule them'
 
 # 模拟 S99custom_task 在 nf_conntrack 加载后显式应用并校验参数。
 mkdir -p "$WORK/proc" "$WORK/sys"

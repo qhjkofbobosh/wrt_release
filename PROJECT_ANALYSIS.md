@@ -74,6 +74,7 @@
 ### 2.4 平台、内核与性能适配
 
 - **高通 NSS / PPE**：`nss.config` / `nssppe.config` 选择内存 profile、驱动模块与 SQM/usteer-plus；`remove_something_nss_kmod` 剔除冲突 kmod，`update_nss_pbuf_performance` 关闭 pbuf 自动扩缩，`update_nss_diag` 替换诊断脚本，`update_script_priority` 固定 NSS 驱动 START=88、pbuf START=89；`fix_qca_nss_ecm_fw4_include` 将 `qca-nss-ecm` 的限速 include 从 fw4 script 改为 `type=nftables`（`/etc/nftables.d/99-qca-nss-ecm.nft` 定义 `ecm_rate_limit` 链，`/etc/firewall.d/qca-nss-ecm.nft` 以 `chain-append` 注入 `forward_wan`，进入 zone verdict 之前），使 1000pps 限速随 fw4 重载真正生效；`VIKINGYFY` 分支使用 `/sbin/cpuusage --ppe-nss` 显示 PPE/NSS 活跃流数，联发科分支用 `hnatusage` 显示 HNAT/PPE 表项。新增 `30-ecm-flush` hotplug：WAN `ifup` 时总是写 `ecm_db/defunct_all` 失效 ECM 加速缓存（不动 conntrack），仅当该接口 IPv4 地址变化时才清空 conntrack，消除 BRAS 强制重拨后的旧会话加速流残留，同时不打断内网长连接/VPN/下载。
+- **首次开机默认值**：`990_root_password` 在 root 仍为空口令/被锁定时写入默认口令 `password`（`$6$` 哈希，已设口令不覆盖）；`994_branding` 改写 `os-release` / `device_info` / `openwrt_release` 的厂商（`Redmi`）、型号（`Redmi AX6`）、修订（`v1`）与链接（指向本仓库），并替换 banner 信息行里上游的 `Dave's Guitar` 代号；`993_disable_ttyd` 关闭空口令 ttyd。
 - **内存与 conntrack 稳定性**：`991_custom_settings` 写入 `nf_conntrack_max=65536`（512 MB 内存收敛值）、`tcp_timeout_established=43200`、`hashsize=16384`，`S99custom_task:enforce_conntrack_settings` 在模块加载后显式 `sysctl -w` 并校验最终值、失败写日志；`compile_base.config` 启用 `zram-swap` + `kmod-zram`（LZO）及 BusyBox swap 工具，为 512 MB 内存设备提供压缩交换，降低 xray-core OOM 概率。
 - **Wi-Fi 固件与首次配置**：`update_ath11k_fw` 同步 `VIKINGYFY/owrt` 的 ath11k-firmware Makefile 并切换为 `-ddwrt` 包名；`fix_default_set` 注入 Vantage 默认主题与 `991_custom_settings` / `992_set-wifi-uci.sh`（裁剪后仅匹配 `redmi,ax6` 与 `redmi,ax6-stock`，写入信道 149/1、HE80/HE20、发射功率 22/21、SSID `Redmi_AX6_5G` / `Redmi_AX6`、密码 `12345678` 与 802.11k/v/WNM 参数，且仅在用户未自定义 SSID 时生效）；针对 VIKINGYFY `owrt` 使用零模糊补丁将 Wi-Fi 默认配置提前到 `mac80211.uc` hotplug 流程；libwrt / imm-nss 等未打该补丁的源由 `install_wifi_early_defaults` 安装 `hotplug.d/ieee80211/20-wifi-defaults`（编号紧跟 `10-wifi-detect`）兜底：仅当 section 仍是 `LibWrt`/`encryption=none` 模板指纹时调用 `/usr/libexec/992_set-wifi-uci.sh --hotplug` 并 `wifi reload`，避免首启开放热点；`993_disable_ttyd` 首启关闭空口令监听的 ttyd。
 - **Netfilter 与内核版本兼容**：`netfilter_fixes.sh` 处理 Linux 6.12/6.18 的 `CONFIG_IP_NF_IPTABLES_LEGACY` 映射和 `kmod-iptables` 依赖冲突，并移除重复的 `nf_conntrack_bridge` 映射。
@@ -88,7 +89,7 @@
 
 - `passwall_fixes.sh` 保留 PassWall 规则微调、Xray 调优与 include 保护补丁；清空 `chnlist`、调整 Xray `maxRTT`/`sampling`。`passwall-include-guard.patch` 让生成的 `/var/etc/passwall.include` 在恢复 nft 表前检查 PassWall 启用状态与代理核心进程存活，异常时删除 `inet passwall` 表，避免 LAN DNS/80/443 被劫持到失效端口。SmartDNS 联动补丁（4 个 `passwall-smartdns-*.patch`）已随 SmartDNS 一并删除，并显式关闭 PassWall 的 `INCLUDE_SmartDNS` 与 `smartdns` 包，避免 aarch64 默认选中 SmartDNS。
 - **OpenAppFilter 已移除**：OAF 官方要求关闭软硬件加速（高通 AX 系列还需延迟/禁用 ECM）且与 PassWall 等插件冲突，本固件默认启用 NSS/ECM，因此不再同步 OAF 源、不再启用 `luci-app-oaf`，并保留 feed 侧 `luci-app-appfilter` / `open-app-filter` 清理以避免官方源带入。
-- `netwiz-no-proxy-wakeup.patch` 移除 NetWiz 的代理自动唤醒，`fix_netwiz_permissions` 固定 7 个执行文件权限为 755；`install_netwiz_safety` 删除 `netwiz-autodetect.sh`，用空闲 30 秒休眠的安全版 `netwiz-monitor-loop.sh` 和只清理遗留 WAN 备份的 `netwiz-recovery` 覆盖上游脚本，保留手动向导但不再自动探测/改写 WAN 协议。
+- `netwiz-no-proxy-wakeup.patch` 移除 NetWiz 的代理自动唤醒，`fix_netwiz_permissions` 固定 7 个执行文件权限为 755；`install_netwiz_safety` 删除 `netwiz-autodetect.sh`，用空闲 30 秒休眠的安全版 `netwiz-monitor-loop.sh`、只清理遗留 WAN 备份的 `netwiz-recovery` 覆盖上游脚本，并覆盖 `99-netwiz-guard`（上游每次判定伪装都 `iptables -I FORWARD` + `firewall reload`，本仓库改为单条 `nft insert rule inet fw4 forward ether saddr ... drop` 即时生效、不重载整份 ruleset，带 mkdir 锁与 64 条上限；此前该脚本未被覆盖安装，镜像里跑的是上游 reload 版本）。保留手动向导但不再自动探测/改写 WAN 协议。
 - `install_pbr_cmcc` 注入中国移动 IPv4/IPv6 策略路由用户脚本（`pbr.user.cmcc[6]`）。
 - 已删除 `update_lucky` 与 `wrt_core/assets/` 内两个离线归档、`update_mosdns_deconfig`、`update_smartdns`、`update_easytier` 及 `fix_cups_libcups_avahi_depends`。
 
@@ -109,7 +110,7 @@ GitHub Actions 共 3 个工作流：
 
 ### 2.8 质量护栏与测试体系
 
-`tests/` 下离线脚本 + `tests/fixtures/` 上游不可变快照（TCPing、CUPS、luci.mk、VIKINGYFY mac80211.uc/10-wifi-detect、PBR 1.2.4、NetWiz RPC 摘录、PassWall `gen_include()` 摘录、qca-nss-ecm Makefile/默认脚本等）验证：配置装配与片段边界、feed 稀疏/单包同步与索引、构建仓库安全（拒绝非独立仓库或错误 origin）、PBR 同步、NetWiz 代理唤醒与自动探测移除、PassWall include 保护、ECM flush hotplug、qca-nss-ecm fw4 nftables include 与 uci-defaults、conntrack 默认值/启动应用、运行时文件安装、Rust host 预编译缓存、tempinfo、Wi-Fi 默认值脚本、首启 Wi-Fi 竞态兜底、ttyd 默认关闭、NSS 日志关闭与 ECM flush 的分级触发。大部分测试使用临时目录与 stub，无需路由器或完整源码；`tests/feed_index.sh` 需传入上游源码树。
+`tests/` 下离线脚本 + `tests/fixtures/` 上游不可变快照（TCPing、CUPS、luci.mk、VIKINGYFY mac80211.uc/10-wifi-detect、PBR 1.2.4、NetWiz RPC 摘录、PassWall `gen_include()` 摘录、qca-nss-ecm Makefile/默认脚本等）验证：配置装配与片段边界、feed 稀疏/单包同步与索引、构建仓库安全（拒绝非独立仓库或错误 origin）、PBR 同步、NetWiz 代理唤醒与自动探测移除、PassWall include 保护、ECM flush hotplug、qca-nss-ecm fw4 nftables include 与 uci-defaults、conntrack 默认值/启动应用、运行时文件安装、Rust host 预编译缓存、tempinfo、Wi-Fi 默认值脚本、首启 Wi-Fi 竞态兜底、ttyd 默认关闭、NSS 日志关闭、ECM flush 的分级触发、root 默认口令（不覆盖已设口令）、品牌字段改写与 banner 信息行、以及 `custom_task` 不再注册 `wireguard_watchdog`、NetWiz 防伪装脚本必须被覆盖。大部分测试使用临时目录与 stub，无需路由器或完整源码；`tests/feed_index.sh` 需传入上游源码树。
 
 ---
 
