@@ -110,7 +110,7 @@ GitHub Actions 共 3 个工作流：
 
 ### 2.8 质量护栏与测试体系
 
-`tests/` 下离线脚本 + `tests/fixtures/` 上游不可变快照（TCPing、CUPS、luci.mk、VIKINGYFY mac80211.uc/10-wifi-detect、PBR 1.2.4、NetWiz RPC 摘录、PassWall `gen_include()` 摘录、qca-nss-ecm Makefile/默认脚本等）验证：配置装配与片段边界、feed 稀疏/单包同步与索引、构建仓库安全（拒绝非独立仓库或错误 origin）、PBR 同步、NetWiz 代理唤醒与自动探测移除、PassWall include 保护、ECM flush hotplug、qca-nss-ecm fw4 nftables include 与 uci-defaults、conntrack 默认值/启动应用、运行时文件安装、Rust host 预编译缓存、tempinfo、Wi-Fi 默认值脚本、首启 Wi-Fi 竞态兜底、ttyd 默认关闭、NSS 日志关闭、ECM flush 的分级触发、root 默认口令（不覆盖已设口令）、品牌字段改写与 banner 信息行、以及 `custom_task` 不再注册 `wireguard_watchdog`、NetWiz 防伪装脚本必须被覆盖。大部分测试使用临时目录与 stub，无需路由器或完整源码；`tests/feed_index.sh` 需传入上游源码树。
+`tests/` 下离线脚本 + `tests/fixtures/` 上游不可变快照（TCPing、CUPS、luci.mk、VIKINGYFY mac80211.uc/10-wifi-detect、PBR 1.2.4、NetWiz RPC 摘录、PassWall `gen_include()` 摘录、qca-nss-ecm Makefile/默认脚本等）验证：配置装配与片段边界、feed 稀疏/单包同步与索引、构建仓库安全（拒绝非独立仓库或错误 origin）、PBR 同步、NetWiz 代理唤醒与自动探测移除、PassWall include 保护、ECM flush hotplug、qca-nss-ecm fw4 nftables include 与 uci-defaults、conntrack 默认值/启动应用、运行时文件安装、Rust host 预编译缓存、tempinfo、Wi-Fi 默认值脚本、首启 Wi-Fi 竞态兜底、ttyd 默认关闭、NSS 日志关闭、ECM flush 的分级触发、root 默认口令（不覆盖已设口令）、品牌字段改写与 banner 信息行、以及 `custom_task` 不再注册 `wireguard_watchdog`、NetWiz 防伪装脚本必须被覆盖且运行时只做 nft 增量插入（`tests/netwiz_guard.sh` 覆盖单条插入、幂等、64 条上限与锁合批）。大部分测试使用临时目录与 stub，无需路由器或完整源码；`tests/feed_index.sh` 需传入上游源码树。
 
 ---
 

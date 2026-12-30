@@ -263,6 +263,7 @@ bash tests/feed_sync.sh           # 稀疏/单包同步与 Git 元数据保留�
 bash tests/feed_index.sh <sparse-immortalwrt-tree>   # 需一份上游源码树，验证真实 feeds 索引
 bash tests/netwiz.sh              # 代理自动唤醒移除的幂等与部分写入拒绝
 bash tests/netwiz_safety.sh       # 删除自动探测、空闲休眠、遗留 WAN 备份清理与防伪装脚本覆盖
+bash tests/netwiz_guard.sh        # 防伪装只做 nft 增量插入（无 firewall reload）、上限与锁合批
 bash tests/nss_logging.sh         # qca-nss-drv enable_log 关闭（两种上游布局、幂等、缺包跳过）
 bash tests/passwall.sh            # PassWall include 保护补丁与四种运行场景
 bash tests/root_password.sh       # root 默认口令首启写入、已设口令不被覆盖
@@ -277,7 +278,7 @@ bash tests/wifi_early_defaults.sh # 首启 Wi-Fi 竞态兜底：模板指纹判�
 bash tests/wireguard_cron.sh      # custom_task 不再注册 wireguard_watchdog，只清理历史残留
 ```
 
-**平台注意**：测试套件面向 Linux/GNU 工具链设计。在 macOS（bash 3.2、BSD patch、BSD stat）上实测 `ci_preclone.sh`、`conntrack_defaults.sh`、`ecm_rate_limit.sh`、`feed_sync.sh`、`netwiz.sh`、`passwall.sh`、`pbr_sync.sh`、`repo_safety.sh`、`ttyd_defaults.sh`、`wifi_defaults.sh` 通过；`ecm_flush.sh`/`netwiz_safety.sh`/`wifi_early_defaults.sh` 的权限断言使用 `stat -c`，在 macOS 上仅 `stat` 步骤失败；`build_config.sh` 因 bash 3.2 不支持 `local -n` 失败，`runtime_files.sh`/`rust_host_prebuilt.sh` 因 `stat -c`/`chmod --reference` 为 GNU 语法失败，`tempinfo.sh` 受 BSD `echo -n` 行为差异影响。本轮新增的 `branding.sh`、`root_password.sh`、`wireguard_cron.sh` 依赖 GNU `sed -i`，macOS 上会直接报错，同样请在容器内执行。**正式验证请在 Ubuntu 24.04 或容器内执行**。
+**平台注意**：测试套件面向 Linux/GNU 工具链设计。在 macOS（bash 3.2、BSD patch、BSD stat）上实测 `ci_preclone.sh`、`conntrack_defaults.sh`、`ecm_rate_limit.sh`、`feed_sync.sh`、`netwiz.sh`、`passwall.sh`、`pbr_sync.sh`、`repo_safety.sh`、`ttyd_defaults.sh`、`wifi_defaults.sh` 通过；`ecm_flush.sh`/`netwiz_safety.sh`/`wifi_early_defaults.sh` 的权限断言使用 `stat -c`，在 macOS 上仅 `stat` 步骤失败；`build_config.sh` 因 bash 3.2 不支持 `local -n` 失败，`runtime_files.sh`/`rust_host_prebuilt.sh` 因 `stat -c`/`chmod --reference` 为 GNU 语法失败，`tempinfo.sh` 受 BSD `echo -n` 行为差异影响。本轮新增的 `branding.sh`、`root_password.sh`、`wireguard_cron.sh`、`netwiz_guard.sh` 依赖 GNU `sed -i`，macOS 上会直接报错，同样请在容器内执行。**正式验证请在 Ubuntu 24.04 或容器内执行**。
 
 ---
 
