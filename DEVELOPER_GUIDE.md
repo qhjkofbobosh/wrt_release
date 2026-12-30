@@ -187,7 +187,7 @@ compile_base.config  →  <dev>.config  →  fragment1.config  →  fragment2.co
 - `modules/lib/network.sh`：`network_retry`/`git_retry`/`curl_retry`/`wget_retry`（`NETWORK_RETRY_MAX`、`NETWORK_RETRY_DELAY`）
 - `modules/lib/feed_sync.sh`：`sync_sparse_packages_to_feed_dir`（稀疏检出多包）、`sync_repo_root_package_to_feed_dir`（单包仓库，可 `keep_git=1` 保留 `.git`）
 - `modules/feed_fixes.sh`：`remove_unwanted_packages`、`disable_netwiz_proxy_wakeup`、`install_netwiz_safety`、`fix_netwiz_permissions`、`fix_qca_nss_ecm_fw4_include`、`fix_rust_compile_error`
-- `modules/target_fixes.sh`：`set_custom_task`（含 `enforce_conntrack_settings`）、`fix_set_irq_affinity`、`install_ecm_flush_hotplug`、`update_ath11k_fw`、`change_cpuusage`、`update_nss_diag`、`update_nss_pbuf_performance`
+- `modules/target_fixes.sh`：`set_custom_task`（含 `enforce_conntrack_settings`）、`fix_set_irq_affinity`、`install_ecm_flush_hotplug`、`install_wifi_early_defaults`、`update_ath11k_fw`、`change_cpuusage`、`update_nss_diag`、`update_nss_pbuf_performance`
 - `modules/config.sh` / `container_build.sh` / `post_config_fixes.sh`：只由 `build.sh` 加载，不由 `update.sh` 加载
 
 ---
@@ -197,7 +197,7 @@ compile_base.config  →  <dev>.config  →  fragment1.config  →  fragment2.co
 ### 6.1 新增设备
 1. 在 `wrt_core/compilecfg/<dev>.ini` 写 `REPO_URL`、`REPO_BRANCH`、`BUILD_DIR`、`CONFIG_FRAGMENTS`；若上游不稳定可加 `COMMIT_HASH`。
 2. 在 `wrt_core/deconfig/<dev>.config` 写 `CONFIG_TARGET_*`、`CONFIG_TARGET_DEVICE_*`、分区/包配置；注意与 `compile_base.config` 的去向与覆盖关系。
-3. 当前 `992_set-wifi-uci.sh` 仅保留 `redmi,ax6 | redmi,ax6-stock` 分支；若扩展机型需在 `case "${board_name}"` 增加分支并实现 `<dev>_wifi_cfg()`；`VIKINGYFY owrt` 分支会自动通过补丁将脚本挂到 `mac80211.uc` hotplug。
+3. 当前 `992_set-wifi-uci.sh` 仅保留 `redmi,ax6 | redmi,ax6-stock` 分支；若扩展机型需在 `case "${board_name}"` 增加分支并实现 `<dev>_wifi_cfg()`；`VIKINGYFY owrt` 分支会自动通过补丁将脚本挂到 `mac80211.uc` hotplug，其余源（libwrt、imm-nss 等）由 `install_wifi_early_defaults` 安装的 `hotplug.d/ieee80211/20-wifi-defaults` 在 `10-wifi-detect` 之后兜底，新增机型时同样要保证模板默认 SSID 是 `LibWrt`（指纹判定依据）。
 4. 把设备名加入 `.github/workflows/build_wrt.yml` 与 `release_wrt.yml` 的 `inputs.model.options`。
 5. 验证：`./build.sh <dev> config_preview` → `./build.sh <dev> debug` → `bash tests/build_config.sh`（Linux 上）→ 完整构建或 CI。
 
@@ -216,16 +216,18 @@ compile_base.config  →  <dev>.config  →  fragment1.config  →  fragment2.co
 `wrt_core/files/` 与 `validate_runtime_files`（`modules/lib/common.sh:21`）白名单一一对应，新增文件必须加入白名单：
 - `uci-defaults/991_custom_settings`：幂等写入 conntrack 上限 262144、ESTABLISHED 超时 43200、UDP/ICMP 超时与 `nf_conntrack hashsize=65536`、解除 dropbear 接口限制；`set_custom_task` 清理旧版 `drop_caches` 定时任务、按 `/usr/bin/wireguard_watchdog` 存在性安装 watchdog cron，并在 `S99` 阶段由 `enforce_conntrack_settings` 显式加载模块、应用并校验 `nf_conntrack_max`
 - `uci-defaults/992_set-wifi-uci.sh`：按 board_name 设置 Wi-Fi；仅在用户未自定义 SSID/加密时生效，country 仅在未设置时写入默认 `US`
+- `uci-defaults/993_disable_ttyd`：首启关闭 ttyd（上游默认空口令监听 `@lan:7681`），只写 `ttyd.@ttyd[0].enable=0`，其余 ttyd 参数不动
 - `uci-defaults/99-default-settings-chinese`：替换 `default-settings-chn` 上游脚本，仅设置中文时区与 NTP，移除 opkg 模式下无效的 `apk_mirror` 与 `/etc/apk` 操作
 - `init.d/set-irq-affinity`：覆盖上游同名脚本，写入 RPS/XPS 前检查队列文件存在，避免非多队列接口刷错误
 - `hotplug.d/iface/30-ecm-flush`：`wan*` / `pppoe*` 接口 `ifup` 时刷新 ECM defunct 表与 nf_conntrack，由 `install_ecm_flush_hotplug` 安装到 qualcommax base-files
+- `hotplug.d/ieee80211/20-wifi-defaults`：编号排在 wifi-scripts 的 `10-wifi-detect` 之后，仅当 section 仍是模板指纹（`ssid=LibWrt` 且 `encryption` 为空/`none`）时调用 `/usr/libexec/992_set-wifi-uci.sh --hotplug` 套用默认值并 `wifi reload`，消除“首启开放热点、二次重启才加密”的竞态；由 `install_wifi_early_defaults` 安装到 qualcommax base-files，配套要求非 VIKINGYFY 分支把 `992` 同时装到 `/usr/libexec`（755）
 - `ecm/99-qca-nss-ecm.nft`、`ecm/qca-nss-ecm.nft`、`ecm/qca-nss-ecm.defaults`：`fix_qca_nss_ecm_fw4_include` 在 `stage_pre_install_source_fixes` 中覆盖 `feeds/nss_packages/qca-nss-ecm/files/` 并注入 Makefile 安装行，使 ECM 限速改为 fw4 `nftables` include（链定义进 `/etc/nftables.d/99-qca-nss-ecm.nft`，`forward_wan` 通过 `chain-append` include `/etc/firewall.d/qca-nss-ecm.nft`），不再用 script include 改 live 表；源码不含 qca-nss-ecm（如 VIKINGYFY owrt）时静默跳过
 - `netwiz/netwiz-monitor-loop.sh`、`netwiz/netwiz-recovery`：安全版 NetWiz 监控与开机恢复脚本，由 `install_netwiz_safety` 覆盖并要求删除 `netwiz-autodetect.sh`
 - `sbin/cpuusage`、`sbin/hnatusage`、`sbin/nss_diag.sh`：状态页 CPU/PPE/NSS 显示与诊断
 - `pbr/pbr.user.cmcc[6]`：中国移动 IPv4/IPv6 策略路由
 - `misc/tempinfo`：CPU/Wi-Fi 温度显示
 
-安装路径与权限由 `modules/default_settings.sh`、`target_fixes.sh`、`feed_fixes.sh`、`service_fixes.sh` 决定，修改后用 `bash tests/runtime_files.sh`、`bash tests/ecm_flush.sh`、`bash tests/ecm_rate_limit.sh`、`bash tests/netwiz_safety.sh` 和 `bash tests/wifi_defaults.sh` 验证。
+安装路径与权限由 `modules/default_settings.sh`、`target_fixes.sh`、`feed_fixes.sh`、`service_fixes.sh` 决定，修改后用 `bash tests/runtime_files.sh`、`bash tests/ecm_flush.sh`、`bash tests/ecm_rate_limit.sh`、`bash tests/netwiz_safety.sh`、`bash tests/wifi_defaults.sh`、`bash tests/wifi_early_defaults.sh` 和 `bash tests/ttyd_defaults.sh` 验证。
 
 ### 6.5 修改 Docker / nftables 兼容逻辑
 入口是 `modules/docker.sh:docker_stack_sync_nftables_compat`（由 `update.sh:132` 在 feeds install 后调用）。支持：
@@ -264,10 +266,12 @@ bash tests/repo_safety.sh         # 构建目录独立性与 origin 校验
 bash tests/runtime_files.sh       # files/ 安装路径与权限
 bash tests/rust_host_prebuilt.sh  # Rust host 预编译/缓存恢复
 bash tests/tempinfo.sh            # 温度脚本输出
+bash tests/ttyd_defaults.sh       # ttyd 首启默认关闭的幂等与参数保留
 bash tests/wifi_defaults.sh       # Wi-Fi 默认值 hotplug/uci-defaults 行为
+bash tests/wifi_early_defaults.sh # 首启 Wi-Fi 竞态兜底：模板指纹判定、幂等、安装路径与权限
 ```
 
-**平台注意**：测试套件面向 Linux/GNU 工具链设计。在 macOS（bash 3.2、BSD patch、BSD stat）上实测 `ci_preclone.sh`、`conntrack_defaults.sh`、`ecm_rate_limit.sh`、`feed_sync.sh`、`netwiz.sh`、`passwall.sh`、`pbr_sync.sh`、`repo_safety.sh`、`wifi_defaults.sh` 通过；`ecm_flush.sh`/`netwiz_safety.sh` 的权限断言使用 `stat -c`，在 macOS 上仅 `stat` 步骤失败；`build_config.sh` 因 bash 3.2 不支持 `local -n` 失败，`runtime_files.sh`/`rust_host_prebuilt.sh` 因 `stat -c`/`chmod --reference` 为 GNU 语法失败，`tempinfo.sh` 受 BSD `echo -n` 行为差异影响。**正式验证请在 Ubuntu 24.04 或容器内执行**。
+**平台注意**：测试套件面向 Linux/GNU 工具链设计。在 macOS（bash 3.2、BSD patch、BSD stat）上实测 `ci_preclone.sh`、`conntrack_defaults.sh`、`ecm_rate_limit.sh`、`feed_sync.sh`、`netwiz.sh`、`passwall.sh`、`pbr_sync.sh`、`repo_safety.sh`、`ttyd_defaults.sh`、`wifi_defaults.sh` 通过；`ecm_flush.sh`/`netwiz_safety.sh`/`wifi_early_defaults.sh` 的权限断言使用 `stat -c`，在 macOS 上仅 `stat` 步骤失败；`build_config.sh` 因 bash 3.2 不支持 `local -n` 失败，`runtime_files.sh`/`rust_host_prebuilt.sh` 因 `stat -c`/`chmod --reference` 为 GNU 语法失败，`tempinfo.sh` 受 BSD `echo -n` 行为差异影响。**正式验证请在 Ubuntu 24.04 或容器内执行**。
 
 ---
 

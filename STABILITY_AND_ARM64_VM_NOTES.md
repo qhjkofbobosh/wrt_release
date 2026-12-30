@@ -1,7 +1,7 @@
 # 稳定性缺陷修复与 ARM64 虚拟机镜像构建进度（暂停备忘）
 
-> 记录时间：2026-12-29（更新：2026-12-30，补充第二轮加固与 qca-nss-ecm fw4 include 修复）
-> 当前状态：代码修复已整理并推送至 `origin/main`（基于上游 `c9596d2` 的单一整理提交），离线测试在 Linux 容器全部通过；ARM64 VMDK/原生 HDD 镜像已产出并在 Parallels Desktop 27.1.0 实机启动验证（LuCI/SSH 可达），存放于 `firmware/arm64_vm/`，但早于 2026-12-30 的稳定性修复。
+> 记录时间：2026-12-29（更新：2026-12-30，补充第二轮加固、qca-nss-ecm fw4 include 修复与首启 Wi-Fi/ttyd 修复）
+> 当前状态：代码修复已整理并推送至 `origin/main`（在上游 `c9596d2` 之上三个提交：`80b6535` 第二轮加固、`db23f77` 首启 Wi-Fi 竞态与 ttyd、随后的文档提交），离线测试在 Linux 容器全部通过；ARM64 VMDK/原生 HDD 镜像已产出并在 Parallels Desktop 27.1.0 实机启动验证（LuCI/SSH 可达），存放于 `firmware/arm64_vm/`，但早于 2026-12-30 的稳定性修复。
 > 关联任务：任务 #10（排查数日后失网）、#11（离线测试）、#12（构建 ARM64 虚拟机镜像）、#16–#20（稳定性加固，均已完成）。
 
 ---
@@ -196,7 +196,8 @@ Rootfs 内已确认包含 overlay 文件：`/etc/uci-defaults/991_custom_setting
 - [x] 提交并推送源码修复至 `origin/main`（已含第二轮加固与 ECM include 修复；云编译 `Build WRT` 曾成功产出 `redmi_ax6_libwrt` 固件）。
 - [x] 在 Linux 容器中复跑离线测试（13 项全部通过，见第 7 节与 `DEVELOPER_GUIDE.md` 第 7 节）。
 - [ ] 在 PD 中做长期稳定性测试；如复现失网，抓取 `dmesg | grep conntrack`、`conntrack -C`、`logread`。
-- [ ] 重新触发 `Build WRT`（`redmi_ax6_libwrt`，必要时 `redmi_ax6_immwrt`）验证当前 `origin/main` 的 `zram-swap`、PassWall include 保护、ECM fw4 nftables include 与 NetWiz 安全脚本。
+- [x] 第三轮修复并推送 `origin/main`（`db23f77`）：首启 Wi-Fi 竞态兜底 `hotplug.d/ieee80211/20-wifi-defaults` 与 `993_disable_ttyd`，配套测试与文档同步完成（见第 8 节）。
+- [ ] 重新触发 `Build WRT`（`redmi_ax6_libwrt`，必要时 `redmi_ax6_immwrt`）验证当前 `origin/main` 的 `zram-swap`、PassWall include 保护、ECM fw4 nftables include、NetWiz 安全脚本，以及首启无线加密与 ttyd 默认关闭。
 - [ ] 按需重新生成 `wrt_release-local-package.tar.gz`（当前归档为 2026-12-29，早于第二轮加固与 ECM 修复）。
 
 ---
@@ -226,3 +227,20 @@ Rootfs 内已确认包含 overlay 文件：`/etc/uci-defaults/991_custom_setting
 - Makefile 在 `qca-nss-ecm.firewall` 安装行后追加两个 nft 文件安装规则（含 `$(INSTALL_DIR) $(1)/etc/nftables.d`）。
 
 **验证**：`tests/ecm_rate_limit.sh`（安装、幂等、缺包跳过、锚点漂移失败、默认脚本 fw4/fw3 分支）通过；并在 Debian bookworm `--privileged` 容器内用 nft 实测模拟 fw4 ruleset 首次加载与 reload，`forward_wan` 顺序为 fw4 规则 → ECM jump → zone verdict jump，无报错。需重新云编译 LiBwrt 固件验证实机 `/etc/config/firewall` 与 `/etc/nftables.d/99-qca-nss-ecm.nft`。
+
+---
+
+## 8. 首启 Wi-Fi 开放热点与 ttyd 默认关闭（2026-12-30 第三轮）
+
+**问题 1：首启是一整套开放热点，第二次重启才加密。** 解包 21:04 版镜像确认：`lib/wifi/mac80211.uc`（124 行）生成的模板是 `ssid='LibWrt'`、`encryption='none'`、`key=''`；`/etc/init.d/boot` 第 64 行的 `/sbin/wifi config` 在 `kmodloader`（第 66 行）之前，ath11k 尚未注册 phy 所以是空跑；真正建 section 的是 kmodloader 期间 `10-wifi-detect` 触发的 `/sbin/wifi config`，此时 `uci_apply_defaults`（第 68 行）还没执行 `992_set-wifi-uci.sh`，于是首启就带着模板值起来。该源没有 VIKINGYFY 的 `mac80211.uc` 补丁，镜像内也没有 `/usr/libexec/992_set-wifi-uci.sh`，早期挂钩机制完全不生效。
+
+**修复**：
+- 新增 `wrt_core/files/hotplug.d/ieee80211/20-wifi-defaults`，由 `target_fixes.sh:install_wifi_early_defaults` 安装到 qualcommax base-files。文件名编号保证它在同一次 `hotplug-call ieee80211` 里排在 `10-wifi-detect` 之后：只对仍处于模板指纹（`ssid=LibWrt` 且 `encryption` 为空/`none`）的 `default_radioN` 调用 `/usr/libexec/992_set-wifi-uci.sh --hotplug radioN`，成功后再延迟 1 秒 `/sbin/wifi reload`，让 hostapd 用新密钥重启。
+- `default_settings.sh` 在非 VIKINGYFY 分支额外把 `992` 装到 `/usr/libexec`（755），`/etc/uci-defaults/992` 保留；因此首启与二次开机最终落到同一套配置。
+- 边界：用户自定义 SSID 或加密方式不覆盖（靠 `ssid=LibWrt` 指纹判定）；已是加密配置时零写入；非 `add` 事件、缺 `board.json`、helper 不可执行都静默跳过。
+
+**问题 2：ttyd 免密监听 `@lan:7681`。** `/etc/config/ttyd` 只有 `interface '@lan'`、`port 7681`、`command '/bin/login'`，`S99ttyd` 自启，局域网内任何人打开即得 root shell。新增 `uci-defaults/993_disable_ttyd`，首启写 `ttyd.@ttyd[0].enable=0` 并提交，其他 ttyd 参数不动；需要时在 LuCI「系统 → 终端」设凭据后再启用。
+
+**验证**：新增 `tests/wifi_early_defaults.sh`（模板指纹套用、幂等、用户自定义不被覆盖、非 `add` 事件忽略、缺 `board.json`/helper 安全退出、安装路径与 755 权限）与 `tests/ttyd_defaults.sh`（关闭、幂等、缺配置不报错），并同步 `tests/runtime_files.sh` 的安装断言与 `lib/common.sh` 白名单。在 Linux 容器内 `wifi_early_defaults`、`ttyd_defaults`、`wifi_defaults`、`runtime_files`、`ecm_flush`、`ecm_rate_limit`、`conntrack_defaults`、`netwiz`、`netwiz_safety`、`passwall`、`pbr_sync`、`tempinfo`、`build_config`、`repo_safety` 全部通过。
+
+**待实机确认**：首启后直接连 SSID 应要求密码（`logread -e wifi-defaults` 有记录）、`uci get ttyd.@ttyd[0].enable` 为 0、7681 端口不再监听。

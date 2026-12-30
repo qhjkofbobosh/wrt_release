@@ -88,6 +88,12 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 ./build.sh redmi_ax6_libwrt container
 ```
 
+### 首次开机默认值
+
+- 管理地址 `http://192.168.1.1`，root 初始无密码；第一次登录请立刻在「系统 → 管理权」设置密码（SSH 的 22 端口监听在 `lan`，dropbear 用系统密码认证）。
+- Wi-Fi：5G `Redmi_AX6_5G`（信道 149 / HE80 / 22 dBm）、2.4G `Redmi_AX6`（信道 1 / HE20 / 21 dBm），密码均为 `12345678`；首次开机即已加密（`20-wifi-defaults` 兜底，不会出现“先开放、重启后才加密”）。
+- ttyd 网页终端默认关闭；需要时在「系统 → 终端 → 配置」里设好用户名与密码，或 `uci set ttyd.@ttyd[0].enable=1 && uci commit ttyd && /etc/init.d/ttyd start`。
+
 ## 6. 配置来源
 
 每个设备由两类文件共同定义：
@@ -138,7 +144,7 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 - `wrt_core/deconfig/`：设备配置；`common/` 统一保存共享基础配置（`compile_base.config`）及可组合配置片段（`nss`、`nssppe`、`proxy`）。
 - `wrt_core/modules/`：按源码同步、目标平台、feed 包、LuCI、服务和 Netfilter 分类的函数模块；`lib/` 提供共享辅助函数。`update.sh` 保持显式阶段顺序，配置钩子分别在 `make defconfig` 前后执行。
 - `wrt_core/patches/`：应用到上游源码的补丁文件。
-- `wrt_core/files/`：运行时文件，分为 `uci-defaults/`、`init.d/`、`hotplug.d/iface/`、`ecm/`、`netwiz/`、`sbin/`、`pbr/` 和 `misc/`。
+- `wrt_core/files/`：运行时文件，分为 `uci-defaults/`、`init.d/`、`hotplug.d/iface/`、`hotplug.d/ieee80211/`、`ecm/`、`netwiz/`、`sbin/`、`pbr/` 和 `misc/`。
 - `scripts/`：OrbStack 容器构建与本地资源缓存脚本（`orbstack_build.sh`、`fetch_local_cache.sh`、`local_cache_bin/`）。
 - `.github/workflows/`：Build WRT、Release WRT 与 Cleanup Cache 云编译工作流；`tests/`：离线测试与上游不可变 fixtures。`wrt_core/assets/` 离线归档目录已随 Lucky 删除，不再存在。
 
@@ -151,6 +157,8 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 - **SmartDNS**：PassWall 的 `INCLUDE_SmartDNS` 在 aarch64 默认开启，现已显式关闭（`=n`）并移除 feed 包；默认 DNS 分流继续使用 `chinadns-ng`。
 - **`default-settings-chn`**：固件使用 opkg（`CONFIG_USE_APK=n`），构建时用仅保留时区/NTP 的脚本替换上游 `99-default-settings-chinese`，不再写入 `apk_mirror` 或修改不存在的 `/etc/apk`。
 - **Wi-Fi 默认国家码**：`992_set-wifi-uci.sh` 仅在国家码未设置时写入默认 `US`，后期可通过 LuCI 或 `uci set wireless.radio0.country='CN'` 等方式修改并持久化。
+- **首启 Wi-Fi 开放热点（竞态修复）**：`wifi-scripts` 的 `10-wifi-detect` 在 `kmodloader` 阶段（ath11k 刚注册 phy）就执行 `/sbin/wifi config`，早于 `uci_apply_defaults` 运行 `992_set-wifi-uci.sh`，因此首启按 `mac80211.uc` 模板生成 `ssid=LibWrt` + `encryption=none` 的开放热点，第二次重启才变加密。新增 qualcommax 热插拔脚本 `/etc/hotplug.d/ieee80211/20-wifi-defaults`（编号排在 `10-wifi-detect` 之后），仅当 section 仍是模板指纹（`ssid=LibWrt` 且 `encryption` 为空/`none`）时调用 `/usr/libexec/992_set-wifi-uci.sh --hotplug` 套用本机默认值并 `wifi reload`；用户自定义 SSID 或加密方式不覆盖，没有待处理 radio 时直接退出（幂等）。非 VIKINGYFY 分支的 `992` 同时安装到 `/usr/libexec`（755），`/etc/uci-defaults` 那份保留，首启与二次开机行为一致。
+- **ttyd 默认关闭**：上游 `ttyd` 以空口令监听 `@lan` 的 7681 端口，等价于局域网内任意人可拿到 root shell。新增 `uci-defaults/993_disable_ttyd`，首启把 `ttyd.@ttyd[0].enable` 置 0（`interface`/`port`/`command` 等其他参数一律不动）；需要时在 LuCI 的「系统 → 终端」设好用户名密码后再启用。
 - **WAN 重拨后加速表残留**：新增 qualcommax 热插拔脚本 `/etc/hotplug.d/iface/30-ecm-flush`，在 `wan*` / `pppoe*` 接口 `ifup` 时写入 `ecm_db/defunct_all` 并清空 `/proc/net/nf_conntrack`，解决 BRAS 强制重拨后旧 PPPoE 会话的 ECM 加速流丢弃新连接的问题。
 - **ECM 1000pps 限速规则（fw4 include 修复）**：上游 `qca-nss-ecm` 使用 `type=script` include 在 fw4 加载整份 ruleset 之后直接 `nft add chain/rule`；追加的 `jump ecm_rate_limit` 落在 `forward_wan` 末尾 zone verdict `jump` 之后，永远不可达，重载时规则也会被 `flush table` 清掉。现由 `fix_qca_nss_ecm_fw4_include` 在构建期改为 `type=nftables`：`/etc/nftables.d/99-qca-nss-ecm.nft` 在 `table inet fw4` 内定义 `ecm_rate_limit` 链，`/etc/firewall.d/qca-nss-ecm.nft` 通过 `position=chain-append`、`chain=forward_wan` 注入 `ct state new ... jump ecm_rate_limit`，由 fw4 随 ruleset 一起渲染和重载（仅 LiBwrt 的 `nss_packages` 含该包；fw3 仍保留旧脚本 include）。
 - **conntrack 应用可靠性**：`991_custom_settings` 写入 `nf_conntrack_max=262144`、`tcp_timeout_established=43200`、`hashsize=65536`；`S99custom_task` 在 `nf_conntrack` 加载后显式 `modprobe`、逐项 `sysctl -w` 并校验最终值，失败会写系统日志，避免 `S11sysctl` 的 `sysctl -e -p` 静默跳过。
