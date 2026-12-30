@@ -215,7 +215,7 @@ enforce_conntrack_settings() {
     fi
 
     if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
-        echo 65536 >/sys/module/nf_conntrack/parameters/hashsize 2>/dev/null
+        echo 16384 >/sys/module/nf_conntrack/parameters/hashsize 2>/dev/null
     fi
 
     awk -F= '/^net\.netfilter\./ {
@@ -228,8 +228,8 @@ enforce_conntrack_settings() {
     done
 
     actual=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null)
-    if [ "$actual" != "262144" ]; then
-        logger -t custom_task "nf_conntrack_max=${actual:-unknown}, expected 262144"
+    if [ "$actual" != "65536" ]; then
+        logger -t custom_task "nf_conntrack_max=${actual:-unknown}, expected 65536"
         return 1
     fi
     logger -t custom_task "conntrack settings applied: nf_conntrack_max=$actual"

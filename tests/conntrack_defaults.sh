@@ -24,6 +24,7 @@ sysctl() {
 uci() {
     echo "uci $*" >>"$WORK/uci.log"
     [[ $1 == show && $2 == dropbear ]] && echo "dropbear.main.DirectInterface='eth0'"
+    [[ $1 == -q && $2 == get && $3 == dropbear.main.DirectInterface ]] && return 1
     return 0
 }
 
@@ -35,7 +36,7 @@ EOF
 
 source "$WORK/settings"
 for key in \
-    'net.netfilter.nf_conntrack_max = 262144' \
+    'net.netfilter.nf_conntrack_max = 65536' \
     'net.netfilter.nf_conntrack_tcp_timeout_established = 43200' \
     'net.netfilter.nf_conntrack_tcp_timeout_close_wait = 60' \
     'net.netfilter.nf_conntrack_tcp_timeout_fin_wait = 120' \
@@ -48,8 +49,10 @@ for key in \
 done
 [[ $(grep -c '^net\.netfilter\.nf_conntrack_max' "$ETC/sysctl.conf") == 1 ]]
 [[ ! -e "$WORK/sysctl.log" ]] || ! grep -q -- '-n net.netfilter.nf_conntrack_max' "$WORK/sysctl.log"
-grep -qx 'options nf_conntrack hashsize=65536' "$ETC/modprobe.d/nf_conntrack.conf"
-grep -q 'uci delete dropbear.main.DirectInterface' "$WORK/uci.log"
+grep -qx 'options nf_conntrack hashsize=16384' "$ETC/modprobe.d/nf_conntrack.conf"
+grep -q "uci -q set dropbear.main.DirectInterface=lan" "$WORK/uci.log"
+grep -q 'uci -q commit dropbear' "$WORK/uci.log"
+! grep -q 'uci delete' "$WORK/uci.log"
 echo 'PASS: first-boot conntrack defaults are written without requiring sysctl -n'
 
 cp "$ETC/sysctl.conf" "$WORK/once"
@@ -80,7 +83,7 @@ echo 'PASS: custom_task cleans legacy drop_caches cron and installs wireguard wa
 
 # 模拟 S99custom_task 在 nf_conntrack 加载后显式应用并校验参数。
 mkdir -p "$WORK/proc" "$WORK/sys"
-echo 65536 >"$WORK/proc/nf_conntrack_max"
+echo 16384 >"$WORK/proc/nf_conntrack_max"
 echo 32768 >"$WORK/sys/hashsize"
 sed -n '/^enforce_conntrack_settings() {/,/^}/p' "$init" >"$WORK/enforce.orig"
 grep -q '^enforce_conntrack_settings() {' "$WORK/enforce.orig"
@@ -108,11 +111,11 @@ sh -n "$WORK/enforce"
     . "$WORK/enforce"
     enforce_conntrack_settings
 )
-[[ $(cat "$WORK/proc/nf_conntrack_max") == 262144 ]]
-[[ $(cat "$WORK/sys/hashsize") == 65536 ]]
-grep -qx 'net.netfilter.nf_conntrack_max=262144' "$WORK/sysctl_applied.log"
+[[ $(cat "$WORK/proc/nf_conntrack_max") == 65536 ]]
+[[ $(cat "$WORK/sys/hashsize") == 16384 ]]
+grep -qx 'net.netfilter.nf_conntrack_max=65536' "$WORK/sysctl_applied.log"
 grep -qx 'net.netfilter.nf_conntrack_tcp_timeout_established=43200' "$WORK/sysctl_applied.log"
-grep -q 'conntrack settings applied: nf_conntrack_max=262144' "$WORK/enforce.log"
+grep -q 'conntrack settings applied: nf_conntrack_max=65536' "$WORK/enforce.log"
 echo 'PASS: S99custom_task explicitly applies and verifies conntrack sysctl after module load'
 
 # 模块不可用时给出日志并返回非零，而不是静默忽略。

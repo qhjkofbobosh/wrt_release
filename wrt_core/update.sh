@@ -94,6 +94,7 @@ stage_pre_install_source_fixes() {
     install_wifi_early_defaults
     apply_passwall_fixes
     update_nss_pbuf_performance
+    quiet_nss_logging
     set_build_signature
     update_nss_diag
     fix_qca_nss_ecm_fw4_include

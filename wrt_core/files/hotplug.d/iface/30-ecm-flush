@@ -1,7 +1,16 @@
 #!/bin/sh
-# 家宽 BRAS 强制重拨后 PPPoE 会话会重建，但 nf_conntrack 与 NSS ECM 中
-# 仍保留旧会话的加速流，新连接可能被加速路径丢弃。WAN 接口重新上线时
-# 清空 ECM 加速表与 conntrack 表项，避免必须手动重启网络或路由器。
+# 家宽 BRAS 强制重拨后 PPPoE 会话会重建，但 NSS ECM 里仍缓存旧会话的加速流，
+# 新连接可能被快路径丢弃（表现为拨号成功、内网设备有 IP 和网关但没有外网）。
+#
+# 处理分两级，尽量缩小影响面：
+#   1) 每次 WAN ifup 都让 ECM 加速表失效（defunct_all）。它只丢弃硬件加速缓存，
+#      不改动 conntrack 状态，所以已建立的连接（内网互访长连接、VPN 隧道、
+#      正在跑的下载）不会被打断，后续报文走一遍慢路径后会重新加速。
+#   2) 只有当这个接口的 IPv4 地址真的变了，才清空 nf_conntrack —— 此时所有
+#      SNAT 映射都指向旧地址，留着只会黑洞。地址没变（BRAS 最常见的同 IP
+#      重拨）一次都不清，避免无谓地掐断全部连接。
+# 首次启动没有历史记录，也不需要清 conntrack（表本来就是空的）。
+
 [ "$ACTION" = "ifup" ] || exit 0
 
 case "$INTERFACE" in
@@ -12,13 +21,28 @@ case "$INTERFACE" in
         ;;
 esac
 
-flushed=0
-if [ -e /sys/kernel/debug/ecm/ecm_db/defunct_all ]; then
-    echo 1 >/sys/kernel/debug/ecm/ecm_db/defunct_all 2>/dev/null && flushed=1
-fi
-if [ -e /proc/net/nf_conntrack ]; then
-    echo f >/proc/net/nf_conntrack 2>/dev/null && flushed=1
+defunct=/sys/kernel/debug/ecm/ecm_db/defunct_all
+conntrack_table=/proc/net/nf_conntrack
+state_dir=/var/run/ecm-flush
+
+if [ -e "$defunct" ]; then
+    echo 1 >"$defunct" 2>/dev/null
 fi
 
-[ "$flushed" = "1" ] && logger -t ecm-flush "WAN $INTERFACE ifup: flushed ECM/conntrack state"
+current_addr=$(ip -4 addr show dev "$INTERFACE" 2>/dev/null | awk '/inet /{print $2; exit}')
+[ -n "$current_addr" ] || exit 0
+
+mkdir -p "$state_dir" 2>/dev/null
+state_file="$state_dir/$INTERFACE"
+previous_addr=$(cat "$state_file" 2>/dev/null || true)
+printf '%s\n' "$current_addr" >"$state_file" 2>/dev/null
+
+[ -n "$previous_addr" ] || exit 0
+[ "$previous_addr" != "$current_addr" ] || exit 0
+
+if [ -e "$conntrack_table" ]; then
+    if echo f >"$conntrack_table" 2>/dev/null; then
+        logger -t ecm-flush "WAN $INTERFACE address changed ${previous_addr} -> ${current_addr}, conntrack flushed"
+    fi
+fi
 exit 0

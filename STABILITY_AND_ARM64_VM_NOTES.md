@@ -244,3 +244,16 @@ Rootfs 内已确认包含 overlay 文件：`/etc/uci-defaults/991_custom_setting
 **验证**：新增 `tests/wifi_early_defaults.sh`（模板指纹套用、幂等、用户自定义不被覆盖、非 `add` 事件忽略、缺 `board.json`/helper 安全退出、安装路径与 755 权限）与 `tests/ttyd_defaults.sh`（关闭、幂等、缺配置不报错），并同步 `tests/runtime_files.sh` 的安装断言与 `lib/common.sh` 白名单。在 Linux 容器内 `wifi_early_defaults`、`ttyd_defaults`、`wifi_defaults`、`runtime_files`、`ecm_flush`、`ecm_rate_limit`、`conntrack_defaults`、`netwiz`、`netwiz_safety`、`passwall`、`pbr_sync`、`tempinfo`、`build_config`、`repo_safety` 全部通过。
 
 **待实机确认**：首启后直接连 SSID 应要求密码（`logread -e wifi-defaults` 有记录）、`uci get ttyd.@ttyd[0].enable` 为 0、7681 端口不再监听。
+
+---
+
+## 9. 内存与影响面收敛（2026-12-31 第四轮）
+
+针对上一轮四个"改得太狠"的点做收敛，原则是**能不动全局就不动全局**：
+
+1. **conntrack 上限从 262144 降到 65536、hashsize 从 65536 降到 16384**。AX6 只有 512 MB 内存，每条 conntrack 约 300~400 B，262144 最坏要 80~100 MB，叠加 xray 与 zram 后容易 OOM 或把 zram 压爆。65536 最坏约 20~25 MB，家用通常只用到几千条，P2P/下载机也够。`991_custom_settings`、`S99custom_task:enforce_conntrack_settings` 的写入值与校验值同步更新；`tcp_timeout_established` 仍为 43200。
+2. **ECM flush 分级，不再无条件清 conntrack**。原实现每次 WAN `ifup` 都 `echo f > /proc/net/nf_conntrack`，同 IP 重拨也会掐断内网长连接、VPN 隧道与下载。现在：`defunct_all` 仍然每次都写（只失效硬件加速缓存，conntrack 状态原样保留，报文走一遍慢路径后重新加速）；只有当该接口 IPv4 地址真的变化（旧 SNAT 映射已成黑洞）时才清空 conntrack，地址记录在 `/var/run/ecm-flush/<iface>`，首次启动无历史记录也不清表。`tests/ecm_flush.sh` 重写覆盖同 IP、变 IP、首次上线、按接口独立记录、缺接口等场景。
+3. **NSS 日志**。`/etc/config/nss` 的 `enable_log` 默认 1，`qca-nss-drv` 启动阶段会把 IRQ 绑核等信息刷进 syslog。新增 `service_fixes.sh:quiet_nss_logging`（pre-install 阶段调用），把上游 `files/etc/config/nss` 或 `files/nss.config` 里的 `enable_log` 改为 0，缺包（如 VIKINGYFY 源）时静默跳过；`tests/nss_logging.sh` 覆盖两种布局与幂等。注意该开关本身只影响启动期的少量日志，持续刷屏更可能来自 usteer（`debug_level 2`），单 AP 场景可按需 `uci set usteer.usteer.debug_level='0'`。
+4. **dropbear 恢复只监听 lan**。`991` 原来直接 `uci delete dropbear.main.DirectInterface`，dropbear 会绑到 `0.0.0.0:22`；虽然 fw4 的 `wan` 区 `input` 默认 `REJECT`，但只要多一条端口转发/放行规则就会把 root shell 暴露到外网。现在改为显式写回 `'lan'`，并在脚本注释里保留"确实需要时手动解除"的命令；`tests/conntrack_defaults.sh` 的断言同步改成 `uci -q set ... DirectInterface=lan`。
+
+验证：Linux 容器内 `conntrack_defaults`、`ecm_flush`、`nss_logging`、`runtime_files`、`wifi_defaults`、`wifi_early_defaults`、`ttyd_defaults`、`ecm_rate_limit`、`netwiz`、`netwiz_safety`、`passwall`、`pbr_sync`、`tempinfo`、`build_config`、`repo_safety`、`feed_sync` 共 16 项全部通过。待云编译确认：`/proc/sys/net/netfilter/nf_conntrack_max` 为 65536、`/etc/config/nss` 为 `enable_log '0'`、`ip -4 addr show br-lan` 时代 dropbear 只绑 `br-lan`、同 IP 重拨后 `conntrack -C` 计数不清零。

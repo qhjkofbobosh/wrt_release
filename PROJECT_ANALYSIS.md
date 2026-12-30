@@ -73,8 +73,8 @@
 
 ### 2.4 平台、内核与性能适配
 
-- **高通 NSS / PPE**：`nss.config` / `nssppe.config` 选择内存 profile、驱动模块与 SQM/usteer-plus；`remove_something_nss_kmod` 剔除冲突 kmod，`update_nss_pbuf_performance` 关闭 pbuf 自动扩缩，`update_nss_diag` 替换诊断脚本，`update_script_priority` 固定 NSS 驱动 START=88、pbuf START=89；`fix_qca_nss_ecm_fw4_include` 将 `qca-nss-ecm` 的限速 include 从 fw4 script 改为 `type=nftables`（`/etc/nftables.d/99-qca-nss-ecm.nft` 定义 `ecm_rate_limit` 链，`/etc/firewall.d/qca-nss-ecm.nft` 以 `chain-append` 注入 `forward_wan`，进入 zone verdict 之前），使 1000pps 限速随 fw4 重载真正生效；`VIKINGYFY` 分支使用 `/sbin/cpuusage --ppe-nss` 显示 PPE/NSS 活跃流数，联发科分支用 `hnatusage` 显示 HNAT/PPE 表项。新增 `30-ecm-flush` hotplug 在 WAN `ifup` 时写 `ecm_db/defunct_all` 并清空 conntrack，消除 BRAS 强制重拨后的旧会话加速流残留。
-- **内存与 conntrack 稳定性**：`991_custom_settings` 写入 `nf_conntrack_max=262144`、`tcp_timeout_established=43200`、`hashsize=65536`，`S99custom_task:enforce_conntrack_settings` 在模块加载后显式 `sysctl -w` 并校验最终值、失败写日志；`compile_base.config` 启用 `zram-swap` + `kmod-zram`（LZO）及 BusyBox swap 工具，为 512 MB 内存设备提供压缩交换，降低 xray-core OOM 概率。
+- **高通 NSS / PPE**：`nss.config` / `nssppe.config` 选择内存 profile、驱动模块与 SQM/usteer-plus；`remove_something_nss_kmod` 剔除冲突 kmod，`update_nss_pbuf_performance` 关闭 pbuf 自动扩缩，`update_nss_diag` 替换诊断脚本，`update_script_priority` 固定 NSS 驱动 START=88、pbuf START=89；`fix_qca_nss_ecm_fw4_include` 将 `qca-nss-ecm` 的限速 include 从 fw4 script 改为 `type=nftables`（`/etc/nftables.d/99-qca-nss-ecm.nft` 定义 `ecm_rate_limit` 链，`/etc/firewall.d/qca-nss-ecm.nft` 以 `chain-append` 注入 `forward_wan`，进入 zone verdict 之前），使 1000pps 限速随 fw4 重载真正生效；`VIKINGYFY` 分支使用 `/sbin/cpuusage --ppe-nss` 显示 PPE/NSS 活跃流数，联发科分支用 `hnatusage` 显示 HNAT/PPE 表项。新增 `30-ecm-flush` hotplug：WAN `ifup` 时总是写 `ecm_db/defunct_all` 失效 ECM 加速缓存（不动 conntrack），仅当该接口 IPv4 地址变化时才清空 conntrack，消除 BRAS 强制重拨后的旧会话加速流残留，同时不打断内网长连接/VPN/下载。
+- **内存与 conntrack 稳定性**：`991_custom_settings` 写入 `nf_conntrack_max=65536`（512 MB 内存收敛值）、`tcp_timeout_established=43200`、`hashsize=16384`，`S99custom_task:enforce_conntrack_settings` 在模块加载后显式 `sysctl -w` 并校验最终值、失败写日志；`compile_base.config` 启用 `zram-swap` + `kmod-zram`（LZO）及 BusyBox swap 工具，为 512 MB 内存设备提供压缩交换，降低 xray-core OOM 概率。
 - **Wi-Fi 固件与首次配置**：`update_ath11k_fw` 同步 `VIKINGYFY/owrt` 的 ath11k-firmware Makefile 并切换为 `-ddwrt` 包名；`fix_default_set` 注入 Vantage 默认主题与 `991_custom_settings` / `992_set-wifi-uci.sh`（裁剪后仅匹配 `redmi,ax6` 与 `redmi,ax6-stock`，写入信道 149/1、HE80/HE20、发射功率 22/21、SSID `Redmi_AX6_5G` / `Redmi_AX6`、密码 `12345678` 与 802.11k/v/WNM 参数，且仅在用户未自定义 SSID 时生效）；针对 VIKINGYFY `owrt` 使用零模糊补丁将 Wi-Fi 默认配置提前到 `mac80211.uc` hotplug 流程；libwrt / imm-nss 等未打该补丁的源由 `install_wifi_early_defaults` 安装 `hotplug.d/ieee80211/20-wifi-defaults`（编号紧跟 `10-wifi-detect`）兜底：仅当 section 仍是 `LibWrt`/`encryption=none` 模板指纹时调用 `/usr/libexec/992_set-wifi-uci.sh --hotplug` 并 `wifi reload`，避免首启开放热点；`993_disable_ttyd` 首启关闭空口令监听的 ttyd。
 - **Netfilter 与内核版本兼容**：`netfilter_fixes.sh` 处理 Linux 6.12/6.18 的 `CONFIG_IP_NF_IPTABLES_LEGACY` 映射和 `kmod-iptables` 依赖冲突，并移除重复的 `nf_conntrack_bridge` 映射。
 - **构建工具链**：`fix_rust_compile_error` 关闭 `download-ci-llvm` 并在 padavanonly 源码上强制 Rust ≥ 1.94.1；CI 中 `ci/prepare_rust_host.sh` 检测到启用 `rust/host` 时复用 runner 预装 rustup 工具链并生成 `ci-prebuilt.mk`，避免每次源码编译 Rust host，退出时用 `trap` 恢复缓存文件。
@@ -109,7 +109,7 @@ GitHub Actions 共 3 个工作流：
 
 ### 2.8 质量护栏与测试体系
 
-`tests/` 下离线脚本 + `tests/fixtures/` 上游不可变快照（TCPing、CUPS、luci.mk、VIKINGYFY mac80211.uc/10-wifi-detect、PBR 1.2.4、NetWiz RPC 摘录、PassWall `gen_include()` 摘录、qca-nss-ecm Makefile/默认脚本等）验证：配置装配与片段边界、feed 稀疏/单包同步与索引、构建仓库安全（拒绝非独立仓库或错误 origin）、PBR 同步、NetWiz 代理唤醒与自动探测移除、PassWall include 保护、ECM flush hotplug、qca-nss-ecm fw4 nftables include 与 uci-defaults、conntrack 默认值/启动应用、运行时文件安装、Rust host 预编译缓存、tempinfo、Wi-Fi 默认值脚本、首启 Wi-Fi 竞态兜底与 ttyd 默认关闭。大部分测试使用临时目录与 stub，无需路由器或完整源码；`tests/feed_index.sh` 需传入上游源码树。
+`tests/` 下离线脚本 + `tests/fixtures/` 上游不可变快照（TCPing、CUPS、luci.mk、VIKINGYFY mac80211.uc/10-wifi-detect、PBR 1.2.4、NetWiz RPC 摘录、PassWall `gen_include()` 摘录、qca-nss-ecm Makefile/默认脚本等）验证：配置装配与片段边界、feed 稀疏/单包同步与索引、构建仓库安全（拒绝非独立仓库或错误 origin）、PBR 同步、NetWiz 代理唤醒与自动探测移除、PassWall include 保护、ECM flush hotplug、qca-nss-ecm fw4 nftables include 与 uci-defaults、conntrack 默认值/启动应用、运行时文件安装、Rust host 预编译缓存、tempinfo、Wi-Fi 默认值脚本、首启 Wi-Fi 竞态兜底、ttyd 默认关闭、NSS 日志关闭与 ECM flush 的分级触发。大部分测试使用临时目录与 stub，无需路由器或完整源码；`tests/feed_index.sh` 需传入上游源码树。
 
 ---
 
@@ -158,7 +158,7 @@ GitHub Actions 共 3 个工作流：
 | 项目目标 | 实现情况 | 证据 |
 |---|---|---|
 | 多厂商/多平台统一固件产出 | **已实现**：2 个配置覆盖 Qualcomm IPQ807x（Redmi AX6）的 ImmortalWrt(PPE+NSS) 与 LiBwrt(纯 NSS) 双分支，并显式禁用 USB 驱动 | `compilecfg/*.ini`、`README` 设备表 |
-| 开箱即用的统一体验 | **已实现**：Vantage 主题 + dashboard、LAN 192.168.1.1、Wi-Fi 密码 12345678、按机型的 Wi-Fi 默认值、conntrack 262144 + 超时收敛（避免数日后 NAT 表耗尽）、中文默认设置与主题迁移补丁 | `default_settings.sh`、`luci_fixes.sh`、`files/uci-defaults/` |
+| 开箱即用的统一体验 | **已实现**：Vantage 主题 + dashboard、LAN 192.168.1.1、Wi-Fi 密码 12345678、按机型的 Wi-Fi 默认值、conntrack 65536 + 超时收敛（避免数日后 NAT 表耗尽，同时控制在 512 MB 内存可承受范围）、中文默认设置与主题迁移补丁 | `default_settings.sh`、`luci_fixes.sh`、`files/uci-defaults/` |
 | 高性能转发（NSS/PPE/HNAT） | **已实现**：按源码族分别启用 `nss` 或 `nssppe`，配套内存 profile、pbuf、启动顺序与诊断工具 | `nss.config`、`nssppe.config`、`target_fixes.sh`、`files/sbin/` |
 | Docker nftables 兼容逻辑 | **模块保留，片段已删**：`modules/docker.sh` 的 nftables 兼容修正仍在流水线中执行，但 `docker_deps.config` 已删除、AX6 默认不启用 Docker | `modules/docker.sh` |
 | 代理与运维生态整合 | **已收敛**：仅保留 PassWall 及其调用的代理/分流依赖，叠加 PBR、QoS/SQM；AdGuardHome、MosDNS、SmartDNS、EasyTier、Lucky、vlmcsd、OAF、USB/eMMC 挂载与共享已删除 | `custom_feed.sh`、`passwall_fixes.sh`、`deconfig/common/` |

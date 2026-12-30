@@ -13,6 +13,21 @@ update_script_priority() {
     fi
 }
 
+quiet_nss_logging() {
+    # /etc/config/nss 的 enable_log 默认是 1，qca-nss-drv 启动时会把 IRQ 绑核等
+    # 信息刷到 syslog；关掉只影响日志，不影响 NSS 加速。上游把该文件放在
+    # files/etc/config/nss（部分版本是 files/nss.config），这里两种都认，
+    # 找不到 qca-nss-drv（如 VIKINGYFY 源）时静默跳过。
+    local nss_dir
+    for nss_dir in \
+        "$BUILD_DIR/feeds/nss_packages/qca-nss-drv" \
+        "$BUILD_DIR/package/feeds/nss_packages/qca-nss-drv"; do
+        [ -d "$nss_dir/files" ] || continue
+        find "$nss_dir/files" -maxdepth 3 -type f \( -name nss -o -name 'nss.config' \) \
+            -exec sed -i "s/^\([[:space:]]*\)option[[:space:]]*enable_log.*/\1option enable_log '0'/" {} + 2>/dev/null || true
+    done
+}
+
 update_geoip() {
     local geodata_path="$(get_custom_feed_package_dir)/v2ray-geodata/Makefile"
     if [ -d "${geodata_path%/*}" ] && [ -f "$geodata_path" ]; then
